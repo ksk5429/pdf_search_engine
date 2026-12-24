@@ -164,6 +164,8 @@ def test_validate_markdown_few_paragraphs():
 class _FakeResponse:
     """Minimal stand-in for a streamed requests.Response."""
 
+    status_code = 200
+
     def __init__(self, content_type, chunks, json_data=None):
         self.headers = {"Content-Type": content_type}
         self._chunks = chunks
@@ -256,7 +258,7 @@ def fake_web(download, works=()):
         return download(url)
 
     names = ["DOWNLOAD_DIR", "LIT_REVIEW_DIR", "LOG_FILE", "DEDUP_FILE", "MIN_YEAR",
-             "REQUEST_DELAY"]
+             "OPENALEX_API_KEY", "S2_API_KEY", "REQUEST_DELAY"]
     saved = {name: getattr(engine, name) for name in names}
     real_get = engine.requests.get
     with tempfile.TemporaryDirectory() as tmp:
@@ -273,7 +275,7 @@ def fake_web(download, works=()):
                 setattr(engine, name, value)
 
 
-def work(query, number):
+def work(query, number, pdf_url=None):
     """One search result of OpenAlex."""
     return {
         "query": query,
@@ -282,6 +284,7 @@ def work(query, number):
         "publication_year": 2024,
         "authorships": [{"author": {"display_name": "Ann Lee"}}],
         "open_access": {"oa_url": f"https://journal.example/{number}"},
+        "best_oa_location": {"pdf_url": pdf_url},
         "cited_by_count": 1,
     }
 
@@ -337,16 +340,45 @@ def test_state_is_saved_after_each_topic():
         assert "10.1234/1" in json.loads((folder / "known_papers.json").read_text(encoding="utf-8"))
 
 
-def test_requests_carry_year_and_limit():
-    """--min-year and the limit of the test mode should reach all sources."""
+def test_requests_carry_year_limit_and_key():
+    """--min-year reaches all sources; the OpenAlex key and the email stay out of its URL."""
     with fake_web(None) as (_, calls):
         pdf_search_engine.MIN_YEAR = 2024
+        pdf_search_engine.OPENALEX_API_KEY = "openalex-key"
+        pdf_search_engine.S2_API_KEY = "s2-key"
         pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}], test_mode=True)
-        (_, openalex, _), (_, s2, _), (_, crossref, _) = calls
+        (_, openalex, openalex_headers), (_, s2, s2_headers), (_, crossref, _) = calls
         assert openalex["filter"].startswith("from_publication_date:2024-01-01")
         assert s2["year"] == "2024-"
         assert crossref["filter"] == "from-pub-date:2024"
         assert (openalex["per_page"], s2["limit"], crossref["rows"]) == (10, 10, 10)
+        assert openalex_headers == {"Authorization": "Bearer openalex-key"}
+        assert s2_headers == {"x-api-key": "s2-key"}
+        assert "mailto" not in openalex
+
+
+def test_rate_limit():
+    """Wait as long as the server asks, but not for the next day."""
+    engine = pdf_search_engine
+    for asked, requests_sent, waits, papers in (("11", 2, [12], 1), (None, 2, [10], 1), ("39000", 1, [], 0)):
+        limited = Reply(status=429, **({"Retry-After": asked} if asked else {}))
+        replies = [limited, Reply({"results": [work("scour", 1)]})]
+        slept, real_get, real_sleep = [], engine.requests.get, engine.time.sleep
+        engine.requests.get = lambda *_, **__: replies.pop(0)
+        engine.time.sleep = slept.append
+        try:
+            found = engine.OpenAlexClient().search("scour")
+        finally:
+            engine.requests.get, engine.time.sleep = real_get, real_sleep
+        assert (2 - len(replies), slept, len(found)) == (requests_sent, waits, papers), asked
+
+
+def test_direct_pdf_link_comes_first():
+    """The PDF link of OpenAlex should win over the web page of the paper."""
+    works = [work("scour", 1, pdf_url="https://repository.example/1.pdf"), work("scour", 2)]
+    with fake_web(None, works):
+        found = pdf_search_engine.OpenAlexClient().search("scour")
+    assert [p["pdf_url"] for p in found] == ["https://repository.example/1.pdf", "https://journal.example/2"]
 
 
 def test_converted_papers_are_known():
@@ -387,7 +419,9 @@ def run_all():
         test_stopped_download_leaves_no_file,
         test_empty_file_of_an_earlier_version_is_replaced,
         test_state_is_saved_after_each_topic,
-        test_requests_carry_year_and_limit,
+        test_requests_carry_year_limit_and_key,
+        test_rate_limit,
+        test_direct_pdf_link_comes_first,
         test_converted_papers_are_known,
     ]
 

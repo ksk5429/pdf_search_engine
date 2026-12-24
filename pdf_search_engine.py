@@ -13,6 +13,7 @@ Sources (priority order):
 Usage:
   export POLITE_EMAIL=your@email.com   # required by Unpaywall and the CrossRef polite pool
   export OPENALEX_API_KEY=your_key     # optional, free: raises OpenAlex's daily budget 10x
+  export S2_API_KEY=your_key           # optional: a limit of your own at Semantic Scholar
 
   python pdf_search_engine.py                  # full search (all topics)
   python pdf_search_engine.py --test           # test mode (2 topics, 2 queries each)
@@ -49,6 +50,8 @@ EMAIL = os.environ.get("POLITE_EMAIL", "")
 # OpenAlex replaced its email "polite pool" with API keys in 2026; without a key
 # all callers on one network share a small free daily budget.
 OPENALEX_API_KEY = os.environ.get("OPENALEX_API_KEY", "")
+# Without a key, all users of Semantic Scholar share one limit
+S2_API_KEY = os.environ.get("S2_API_KEY", "")
 MAX_RESULTS_PER_QUERY = 50
 MIN_YEAR = 2018
 REQUEST_DELAY = 1.0
@@ -247,6 +250,22 @@ def save_log(entries):
 
 # ── API Clients ────────────────────────────────────────────────────────────
 
+def get_json(url, params, headers=None):
+    """GET a search result. On HTTP 429 wait as long as the server asks, else 10/20/40 s."""
+    for backoff in (10, 20, 40, 0):
+        resp = requests.get(url, params=params, headers=headers, timeout=30)
+        if resp.status_code != 429 or not backoff:
+            break
+        asked = resp.headers.get("Retry-After", "")
+        wait = int(asked) + 1 if asked.isdigit() else backoff
+        if wait > 60:
+            break  # the limit of the day is used up
+        log.info(f"  Rate limited, waiting {wait}s...")
+        time.sleep(wait)
+    resp.raise_for_status()
+    return resp.json()
+
+
 class OpenAlexClient:
     """Search OpenAlex for papers with open-access PDFs."""
     BASE = "https://api.openalex.org/works"
@@ -255,20 +274,19 @@ class OpenAlexClient:
         params = {
             "search": query,
             "filter": f"from_publication_date:{min_year}-01-01,has_oa_accepted_or_published_version:true",
-            "select": "id,doi,title,publication_year,open_access,authorships,primary_location,cited_by_count",
+            "select": "id,doi,title,publication_year,open_access,authorships,best_oa_location,cited_by_count",
             "sort": "relevance_score:desc",
             "per_page": min(max_results, 50),
         }
         # Key in a header, not the URL, so it never shows up in logged URLs.
         headers = {"Authorization": f"Bearer {OPENALEX_API_KEY}"} if OPENALEX_API_KEY else {}
         try:
-            resp = requests.get(self.BASE, params=params, headers=headers, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
+            data = get_json(self.BASE, params, headers)
             results = []
             for work in data.get("results", []):
-                oa = work.get("open_access", {})
-                pdf_url = oa.get("oa_url")
+                # oa_url is often a web page about the paper, not the PDF itself
+                pdf_url = ((work.get("best_oa_location") or {}).get("pdf_url")
+                           or (work.get("open_access") or {}).get("oa_url"))
                 doi = work.get("doi", "")
                 if doi and doi.startswith("https://doi.org/"):
                     doi = doi.replace("https://doi.org/", "")
@@ -305,21 +323,9 @@ class SemanticScholarClient:
             "year": f"{min_year}-",
             "openAccessPdf": "",
         }
+        headers = {"x-api-key": S2_API_KEY} if S2_API_KEY else {}
         try:
-            # Exponential backoff for rate limits
-            for attempt in range(3):
-                resp = requests.get(self.BASE, params=params, timeout=30)
-                if resp.status_code == 429:
-                    wait = 10 * (2 ** attempt)
-                    log.info(f"  S2 rate limited, waiting {wait}s...")
-                    time.sleep(wait)
-                    continue
-                resp.raise_for_status()
-                break
-            else:
-                log.warning(f"S2 exhausted retries for '{query}'")
-                return []
-            data = resp.json()
+            data = get_json(self.BASE, params, headers)
             results = []
             for paper in data.get("data", []):
                 oa_pdf = paper.get("openAccessPdf")
@@ -375,9 +381,7 @@ class CrossRefClient:
             "mailto": EMAIL,
         }
         try:
-            resp = requests.get(self.BASE, params=params, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
+            data = get_json(self.BASE, params)
             results = []
             for item in data.get("message", {}).get("items", []):
                 doi = item.get("DOI", "")
