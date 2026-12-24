@@ -4,8 +4,10 @@ Flow:
   1. Plan retrieval queries from the target paper's abstract + section headings.
   2. Execute retrieval via ``HybridRetriever`` to populate ``RetrievalLog``.
   3. Dispatch all five specialists (concurrently when ``parallel_specialists=True``).
-  4. Run the OpenScholar-style self-feedback loop (optional).
-  5. Assemble a ``Review`` artifact and invoke the formatter for final polish.
+  4. Assemble a ``Review`` artifact.
+  5. Run the OpenScholar-style self-feedback loop (optional).
+
+``scholarpeer review`` then calls the formatter and the citation check.
 """
 
 from __future__ import annotations

@@ -3,7 +3,9 @@
 Given a draft review, the loop:
   1. Asks a critic model (Sonnet) to list concrete gaps the draft fails to address.
   2. Issues targeted retrieval calls for each gap (strictly grounded).
-  3. Hands the enriched context back to the specialists for a refinement pass.
+  3. Adds the passages found to the session's ``RetrievalLog``.
+
+The specialists are not asked again yet, so the comments stay as they are.
 
 Loop count is bounded by ``Settings.self_feedback_rounds`` to avoid context rot.
 """

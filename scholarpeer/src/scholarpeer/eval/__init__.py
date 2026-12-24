@@ -1,4 +1,4 @@
-"""Evaluation harness — citation grounding + ScholarQABench stubs."""
+"""Evaluation — citation grounding."""
 
 from scholarpeer.eval.citation_grounding import CitationGroundingReport, verify_grounding
 
