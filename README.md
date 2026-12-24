@@ -1,6 +1,6 @@
 # PDF Search Engine + ScholarPeer
 
-> **Status, 25 December 2026:** paused since April 2026; since then only corrections and two optional API keys (see the [changelog](CHANGELOG.md)). The tagged version v2026.04.1 does not start, so use the `main` branch. The test suites pass today (35 tests for the search engine, 71 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.12 and 3.15; CI runs the tests on Python 3.10 to 3.15 (ScholarPeer on 3.11 to 3.14). Not checked by a person.
+> **Status, 25 December 2026:** paused since April 2026; since then only corrections and two optional API keys (see the [changelog](CHANGELOG.md)). The tagged version v2026.04.1 does not start, so use the `main` branch. The test suites pass today (35 tests for the search engine, 82 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.12 and 3.15; CI runs the tests on Python 3.10 to 3.15 (ScholarPeer on 3.11 to 3.14). Not checked by a person.
 
 This repository ships two complementary tools:
 
@@ -95,7 +95,7 @@ python pdf_search_engine.py --no-s2
 python pdf_search_engine.py --download-dir ./pdfs --output-dir ./markdown
 
 # Convert downloaded PDFs to Markdown (pymupdf4llm needs about 200 MB;
-# its release 2.0 is an empty package that Python 3.10 would get)
+# its release 2.0 is an empty package that Python 3.10 and 3.15 would get)
 pip install "pymupdf4llm!=2.0"
 python convert_to_markdown.py
 python convert_to_markdown.py --dry-run      # preview only
