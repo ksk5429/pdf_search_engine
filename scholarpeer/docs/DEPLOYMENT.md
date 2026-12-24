@@ -4,7 +4,7 @@
 
 - Docker Desktop (for Qdrant + GROBID), or `SP_QDRANT_URL=file://<folder>` for a small index
   without a server (`qdrant-client` advises a server above 20,000 chunks)
-- Python 3.11+ (3.11 to 3.13 with MinerU 1.x)
+- Python 3.11 to 3.14 (3.11 to 3.13 with MinerU 1.x)
 - NVIDIA GPU with CUDA 12.1+ (required for MinerU + ColPali; optional for BGE-M3)
 - ~30 GB free disk for model weights + corpus index
 

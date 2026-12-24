@@ -91,6 +91,7 @@ chooses the version. With `SP_LLM_BACKEND=anthropic` the exact ID is used.
    `qdrant-client` rather than returning empty results silently.
 4. **A specialist crashes** — other specialists continue (per-future try/except in
    `LeaderAgent._dispatch_specialists`), and the summary names the roles without comments.
+   The recommendation is then "none: the review is incomplete, ...", and the command warns.
    If none of them returns a comment, the command stops with exit code 1 and writes no review.
 5. **The formatter fails** — the comments are already saved as JSON next to the output file.
 6. **Self-feedback** — bounded by `self_feedback_rounds` (default 2). It only adds passages to the
