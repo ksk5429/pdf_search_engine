@@ -29,6 +29,7 @@ file arrived. The next run builds the list again from the Markdown folder and th
 - `--single` and `--recheck` work when the output folder does not exist.
 - `PAPER.PDF` is converted into `PAPER.md`.
 - `pip install .` works with current setuptools, and the package version matches the release (2026.4.1).
+- The `convert` extra leaves out pymupdf4llm 2.0, an empty release that Python 3.10 would get.
 - OpenAlex: the email `mailto` pool is gone; an optional `OPENALEX_API_KEY` is sent as a bearer token.
 - scholarpeer: current Claude models (Opus 5.6, Sonnet 5.6, Haiku 5.5); the API backend leaves room for adaptive thinking in `max_tokens` and logs empty replies with their stop reason.
 - scholarpeer: ColPali loads in bfloat16 (float32 without CUDA bf16) and sanitises NaN pages; GROBID container starts on cgroup v2 and its health check no longer needs curl.

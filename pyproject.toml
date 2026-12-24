@@ -34,7 +34,7 @@ dependencies = [
 
 [project.optional-dependencies]
 convert = [
-    "pymupdf4llm>=0.0.17",
+    "pymupdf4llm>=0.0.17,!=2.0",  # 2.0 is an empty package that Python 3.10 would get
 ]
 dev = [
     "pytest>=7.0",

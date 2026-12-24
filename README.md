@@ -92,8 +92,9 @@ python pdf_search_engine.py --no-s2
 # Custom directories
 python pdf_search_engine.py --download-dir ./pdfs --output-dir ./markdown
 
-# Convert downloaded PDFs to Markdown (pymupdf4llm needs about 200 MB)
-pip install pymupdf4llm
+# Convert downloaded PDFs to Markdown (pymupdf4llm needs about 200 MB;
+# its release 2.0 is an empty package that Python 3.10 would get)
+pip install "pymupdf4llm!=2.0"
 python convert_to_markdown.py
 python convert_to_markdown.py --dry-run      # preview only
 python convert_to_markdown.py --recheck      # re-validate existing
