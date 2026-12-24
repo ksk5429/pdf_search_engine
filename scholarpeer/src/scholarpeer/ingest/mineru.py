@@ -9,6 +9,7 @@ unavailable, so the pipeline still works on machines without the model weights.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -77,7 +78,9 @@ class MinerUParser:
 
     def _parse_mineru(self, pdf_path: Path) -> MinerUResult:
         """Call MinerU CLI and parse its output directory."""
-        work_dir = self._out / pdf_path.stem
+        work_dir = self._out / (pdf_path.stem.strip(". ") or "paper")
+        # Files of an earlier PDF with the same name must not pass for the text of this one
+        shutil.rmtree(work_dir, ignore_errors=True)
         work_dir.mkdir(parents=True, exist_ok=True)
 
         cmd = [

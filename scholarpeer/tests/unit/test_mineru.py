@@ -55,3 +55,11 @@ def test_reads_the_files_of_magic_pdf(parser, monkeypatch):
 def test_falls_back_when_magic_pdf_wrote_nothing(parser, monkeypatch):
     magic_pdf(monkeypatch, writes_files=False)
     assert parser.parse(Path("paper.pdf")) is FALLBACK
+
+
+@pytest.mark.unit
+def test_text_of_another_pdf_with_the_same_name_is_not_used(parser, monkeypatch):
+    magic_pdf(monkeypatch, writes_files=True)
+    assert parser.parse(Path("a/manuscript.pdf")).backend == "mineru"
+    magic_pdf(monkeypatch, writes_files=False)
+    assert parser.parse(Path("b/manuscript.pdf")) is FALLBACK
