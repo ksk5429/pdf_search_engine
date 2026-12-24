@@ -23,10 +23,14 @@ console = Console()
 @app.command()
 def ingest(
     pdf_dir: Path = typer.Option(
-        None, "--pdf-dir", help="Directory containing PDFs to parse."
+        None, "--pdf-dir", exists=True, file_okay=False, help="Directory containing PDFs to parse."
     ),
     md_dir: Path = typer.Option(
-        None, "--md-dir", help="Directory of already-converted Markdown files."
+        None,
+        "--md-dir",
+        exists=True,
+        file_okay=False,
+        help="Directory of already-converted Markdown files.",
     ),
     out_dir: Path = typer.Option(
         None, "--out-dir", help="Parsed corpus output (default: data/corpus)."
@@ -176,6 +180,8 @@ def review(
     if result is None:
         raise typer.BadParameter(f"Could not ingest {target}")
     paper = result.paper
+    if not paper.sections and not paper.abstract:
+        raise typer.BadParameter(f"No text found in {target}. A scanned PDF needs OCR first.")
 
     retriever = HybridRetriever()
     retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
@@ -186,6 +192,10 @@ def review(
         output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
         if draft.recommendation.startswith("none"):
             console.print(f"[red]WARNING[/red]: recommendation {escape(draft.recommendation)}")
+        if not retrieval_log.hits:
+            console.print(
+                "[red]WARNING[/red]: no passage was found in the index, so the review has no sources"
+            )
         md = ReviewFormatter().format_markdown(draft)
     except LLMError as exc:
         console.print(f"[red]Review failed[/red]: {escape(str(exc))}")

@@ -19,7 +19,11 @@ KNOWN = Paper.make_id(title="A paper of the corpus")
 class FakeRetriever:
     """Finds the same passage for every query and logs it like ``HybridRetriever``."""
 
+    empty = False
+
     def search(self, query, *, log_to=None, rerank=True):
+        if self.empty:
+            return []
         chunk = Chunk(
             chunk_id="abc123def456",
             paper_id=KNOWN,
@@ -76,9 +80,12 @@ def backend(monkeypatch, tmp_path):
     config.reset_settings_cache()
 
 
-def run_review(folder):
+PAPER = "# Abstract\n\nWe study scour.\n\n# Method\n\nWe measure.\n"
+
+
+def run_review(folder, text=PAPER):
     target = folder / "(2024 Lee) A target paper.md"
-    target.write_text("# Abstract\n\nWe study scour.\n\n# Method\n\nWe measure.\n", encoding="utf-8")
+    target.write_text(text, encoding="utf-8")
     result = CliRunner().invoke(app, ["review", str(target), "--output", str(folder / "out.md")])
     return result, " ".join(result.output.split())
 
@@ -100,6 +107,29 @@ def test_citations_invented_by_the_formatter_are_named(backend, tmp_path):
     result, output = run_review(tmp_path)
     assert result.exit_code == 0, result.exception
     assert "WARNING: 2 ungrounded citations: SP:ffffffffffff, DOI:10.1000/invented" in output
+
+
+@pytest.mark.unit
+def test_a_review_without_sources_says_so(backend, tmp_path, monkeypatch):
+    monkeypatch.setattr(FakeRetriever, "empty", True)
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    assert "WARNING: no passage was found in the index" in output
+
+
+@pytest.mark.unit
+def test_a_paper_without_text_is_not_reviewed(backend, tmp_path):
+    result, output = run_review(tmp_path, text="")  # what the parser gives for a scanned PDF
+    assert result.exit_code == 2
+    assert "No text found in" in output
+    assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.unit
+def test_ingest_names_a_missing_folder(backend, tmp_path):
+    result = CliRunner().invoke(app, ["ingest", "--md-dir", str(tmp_path / "markdwon")])
+    assert result.exit_code == 2
+    assert "does not exist" in result.output
 
 
 @pytest.mark.unit
