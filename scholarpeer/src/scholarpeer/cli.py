@@ -232,7 +232,11 @@ def graph_build(
     settings = get_settings()
     corpus = corpus or settings.parsed_corpus_dir
     papers = load_papers_from_corpus(corpus)
-    store = GraphStore()
+    try:
+        store = GraphStore()
+    except RuntimeError as exc:
+        console.print(f"[red]Stopped[/red]: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
     chunker = SectionChunker()
     extractor = EntityRelationExtractor()
 
