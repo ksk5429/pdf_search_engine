@@ -253,7 +253,10 @@ def status() -> None:
     }
     # Qdrant reachability
     try:
-        client = QdrantClient(url=settings.qdrant_url, timeout=5.0)
+        if settings.qdrant_url.startswith("file://"):  # embedded, see QdrantStore
+            client = QdrantClient(path=settings.qdrant_url.removeprefix("file://"))
+        else:
+            client = QdrantClient(url=settings.qdrant_url, timeout=5.0)
         collections = [c.name for c in client.get_collections().collections]
         out["qdrant"] = {"ok": True, "collections": collections}
     except Exception as exc:  # noqa: BLE001
