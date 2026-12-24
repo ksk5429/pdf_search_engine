@@ -55,23 +55,33 @@ Research Topics (10 configurable)
 ## Quick Start
 
 ```bash
+git clone https://github.com/ksk5429/pdf_search_engine.git
+cd pdf_search_engine
 pip install requests
 
-# Set your email (required by Unpaywall and the CrossRef polite pool)
+# Set your email (required by Unpaywall and the CrossRef polite pool). It is also
+# sent in the User-Agent to every server that a PDF is fetched from.
+# PowerShell: $env:POLITE_EMAIL = "you@example.com"
 export POLITE_EMAIL=your@email.com
 
 # Optional, free: an OpenAlex API key (https://openalex.org/settings/api)
 # raises the daily OpenAlex budget from $0.10 shared per network to $1 per key
 export OPENALEX_API_KEY=your_key
 
-# Full search (all 10 topics)
+# Optional: a Semantic Scholar API key (https://www.semanticscholar.org/product/api)
+export S2_API_KEY=your_key
+
+# Full search (all 10 topics, 50 queries)
 python pdf_search_engine.py
 
-# Test mode (2 topics, 5 results each)
+# Test mode (2 topics, 2 queries each, at most 10 results per source; it downloads, too)
 python pdf_search_engine.py --test
 
 # Single topic
 python pdf_search_engine.py --topic "scour"
+
+# Only papers since 2023, at most 20 results per query and source (default: 2018, 50)
+python pdf_search_engine.py --topic "scour" --min-year 2023 --max-results 20
 
 # Custom query
 python pdf_search_engine.py --query "suction caisson lateral capacity sand"
@@ -82,12 +92,16 @@ python pdf_search_engine.py --no-s2
 # Custom directories
 python pdf_search_engine.py --download-dir ./pdfs --output-dir ./markdown
 
-# Convert downloaded PDFs to Markdown
+# Convert downloaded PDFs to Markdown (pymupdf4llm needs about 200 MB)
 pip install pymupdf4llm
 python convert_to_markdown.py
 python convert_to_markdown.py --dry-run      # preview only
 python convert_to_markdown.py --recheck      # re-validate existing
+python convert_to_markdown.py --single "paper.pdf"
+python convert_to_markdown.py --pdf-dir ./pdfs --output-dir ./markdown
 ```
+
+Run the tests with `python tests/test_search_engine.py`. They need both packages, but no network.
 
 ## Features
 
@@ -99,7 +113,7 @@ python convert_to_markdown.py --recheck      # re-validate existing
 - **Streaming downloads**: Chunked transfer, single-pass validation (no double-fetch)
 - **Crash-resilient**: State saved after each topic (resume where you left off)
 - **Markdown quality validation**: Detects garbled text, scanned PDFs, empty extractions
-- **Fuzzy filename matching**: Avoids re-converting papers across naming conventions
+- **File name matching**: `(2020 Lee) Title.pdf` is not converted again when `(Lee 2020)Title.md` exists; author, year and title have to be the same
 
 ## Research Topics
 
@@ -124,6 +138,7 @@ Ships with 10 pre-configured topics (edit `RESEARCH_TOPICS` in source):
 |----------|---------|-------------|
 | `POLITE_EMAIL` | (required) | Your email for Unpaywall and the CrossRef polite pool |
 | `OPENALEX_API_KEY` | (none) | Optional free OpenAlex key, sent as a bearer token |
+| `S2_API_KEY` | (none) | Optional Semantic Scholar key, sent as `x-api-key` |
 | `PDF_DOWNLOAD_DIR` | `./downloads` | Where PDFs are saved |
 | `PDF_OUTPUT_DIR` | `./markdown` | Where markdown files are saved |
 
@@ -134,9 +149,13 @@ Checked against each service's documentation on 25 December 2026; services chang
 | API | Rate Limit | Handling |
 |-----|-----------|----------|
 | OpenAlex | No email pool any more. Without a key: one free budget of $0.10/day shared by everyone on your network (a search costs $0.001, so about 100 searches) and 10 requests/s. Free key: $1/day and 30 requests/s | 1s delay; key via `OPENALEX_API_KEY` |
-| Semantic Scholar | Without a key: one pool of 1,000 requests/s shared by all unauthenticated users, so 429 errors are common. A free key starts at 1 request/s (not supported by this script) | Exponential backoff (10s/20s/40s); `--no-s2` to skip |
+| Semantic Scholar | Without a key: one pool of 1,000 requests/s shared by all unauthenticated users, so 429 errors are common. A free key starts at 1 request/s | 3s delay; key via `S2_API_KEY`; `--no-s2` to skip |
 | CrossRef | Polite pool (email in `mailto`): 3 requests/s for searches, 3 concurrent; without email: 1 request/s, 1 concurrent | 1s delay |
 | Unpaywall | Email required in every call (calls without one are rejected); 100K/day as commonly reported | 0.5s delay |
+
+A full run sends 50 searches to each of the first three. When one of them answers "too many requests"
+(HTTP 429), the program waits as long as the server asks, or 10, 20 and 40 seconds. It goes on without that
+answer when none of this helps or when the server asks for more than a minute.
 
 ## Architecture
 
@@ -144,15 +163,19 @@ Checked against each service's documentation on 25 December 2026; services chang
 pdf_search_engine/
 ├── pdf_search_engine.py    # Multi-source search + download
 ├── convert_to_markdown.py  # PDF-to-Markdown with quality validation
+├── tests/                  # 31 tests of both programs
+├── scholarpeer/            # The co-reviewer, a package of its own
 ├── pyproject.toml
+├── CHANGELOG.md
 └── README.md
 
 Generated at runtime:
 ├── downloads/              # Downloaded PDFs
-├── markdown/               # Converted markdown files
-├── known_papers.json       # Deduplication store
-├── download_log.json       # Audit trail
-└── search_engine.log       # Session log
+│   ├── known_papers.json     # Deduplication store
+│   ├── download_log.json     # Audit trail
+│   ├── search_engine.log     # Session log
+│   └── conversion_log.json   # Results of convert_to_markdown.py
+└── markdown/               # Converted markdown files
 ```
 
 ## Ecosystem
@@ -162,7 +185,7 @@ Generated at runtime:
 | [ai_style_checker](https://github.com/ksk5429/ai_style_checker) | 12-checker AI detection + fingerprinting |
 | [sentence_evolver](https://github.com/ksk5429/sentence_evolver) | 10-persona sentence rewriting + A/B scoring |
 | [publishing_engine](https://github.com/ksk5429/publishing_engine) | .qmd to publication DOCX (7 document types) |
-| [manuscript_pipeline](https://github.com/ksk5429/manuscript_pipeline) | Orchestrator chaining all engines |
+| [manuscript_pipeline](https://github.com/ksk5429/manuscript_pipeline) | Orchestrator chaining the three engines above |
 | **pdf_search_engine** | Academic PDF discovery + conversion (this repo) |
 
 ## License
