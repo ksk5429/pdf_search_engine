@@ -1,7 +1,7 @@
 """ColPali page indexer — render PDF pages to images, encode with ColQwen2.5,
 upsert multi-vectors into a Qdrant collection configured for late-interaction.
 
-Uses **PyMuPDF** (``fitz``) for page rendering so no external poppler binary is
+Uses **PyMuPDF** for page rendering so no external poppler binary is
 required. Processes pages in bounded batches to fit on consumer GPUs (~12 GB).
 
 Requires:
@@ -242,14 +242,14 @@ class ColPaliIndexer:
 
 def _render_pdf_pymupdf(pdf_path: Path, *, dpi: int = 144, max_pages: int = 40) -> list:
     """Render PDF to PIL images using PyMuPDF. Caps at ``max_pages``."""
-    import fitz  # PyMuPDF
+    import pymupdf
     from PIL import Image
 
     images: list = []
-    doc = fitz.open(str(pdf_path))
+    doc = pymupdf.open(str(pdf_path))
     try:
         zoom = dpi / 72.0
-        matrix = fitz.Matrix(zoom, zoom)
+        matrix = pymupdf.Matrix(zoom, zoom)
         for i, page in enumerate(doc):
             if i >= max_pages:
                 break
