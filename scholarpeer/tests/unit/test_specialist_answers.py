@@ -42,6 +42,16 @@ def test_a_slip_in_the_format_does_not_cost_the_comment(slip):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("word", "severity"),
+    [("Fatal", "major"), ("moderate", "major"), (" Strength ", "strength"), (None, "minor")],
+)
+def test_an_unknown_severity_counts_as_major(word, severity):
+    (comment,) = read(json.dumps([{"severity": word, "comment": "The load is never measured."}]))
+    assert comment.severity.value == severity
+
+
+@pytest.mark.unit
 def test_one_bad_item_does_not_cost_the_others():
     good = {"severity": "minor", "comment": "The units are missing."}
     comments = read("Here it is: " + json.dumps([{"severity": "minor"}, "text", good]))

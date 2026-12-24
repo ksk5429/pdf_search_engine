@@ -44,6 +44,15 @@ def _citations(value: object) -> tuple[str, ...]:
     return tuple(str(key) for key in value or () if key)
 
 
+def _severity(value: object) -> ReviewSeverity:
+    word = str(value or "minor").strip().lower()
+    try:
+        return ReviewSeverity(word)
+    except ValueError:  # "fatal", "moderate": rather too serious than lost
+        log.warning("specialist.unknown_severity", severity=word)
+        return ReviewSeverity.MAJOR
+
+
 def _confidence(value: object) -> float:
     try:
         number = float(value)
@@ -102,7 +111,7 @@ class BaseSpecialist(abc.ABC):
                 comments.append(
                     ReviewerComment(
                         role=self.role,
-                        severity=ReviewSeverity(str(item.get("severity") or "minor").strip().lower()),
+                        severity=_severity(item.get("severity")),
                         section_ref=_text(item.get("section_ref")),
                         comment=item["comment"],
                         evidence_citations=_citations(item.get("evidence_citations")),
