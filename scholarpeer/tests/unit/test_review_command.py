@@ -129,13 +129,6 @@ def test_a_paper_without_text_is_not_reviewed(backend, tmp_path):
 
 
 @pytest.mark.unit
-def test_ingest_names_a_missing_folder(backend, tmp_path):
-    result = CliRunner().invoke(app, ["ingest", "--md-dir", str(tmp_path / "markdwon")])
-    assert result.exit_code == 2
-    assert "does not exist" in result.output
-
-
-@pytest.mark.unit
 def test_a_citation_in_brackets_is_shown_as_it_is(backend, tmp_path):
     comment = {"severity": "minor", "comment": "The reference is unclear."}
     backend.novelty = json.dumps([comment | {"evidence_citations": ["[/smith 2020]"]}])

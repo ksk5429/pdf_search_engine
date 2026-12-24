@@ -39,21 +39,23 @@ def ingest(
     use_grobid: bool = typer.Option(True, "--grobid/--no-grobid"),
 ) -> None:
     """Parse PDFs via GROBID + MinerU (or re-ingest existing MD files)."""
-    from scholarpeer.ingest.pipeline import IngestPipeline
+    from scholarpeer.ingest.pipeline import IngestPipeline, list_pdfs
 
     settings = get_settings()
     pdf_dir = pdf_dir or settings.pdf_dir
     md_dir = md_dir or settings.corpus_dir
     out_dir = out_dir or settings.parsed_corpus_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
 
-    pipeline = IngestPipeline(out_dir=out_dir, use_grobid=use_grobid)
     inputs: list[Path] = []
-    if pdf_dir and pdf_dir.exists():
-        inputs.extend(sorted(pdf_dir.glob("*.pdf")))
-    if md_dir and md_dir.exists():
+    if pdf_dir.exists():
+        inputs.extend(list_pdfs(pdf_dir))
+    if md_dir.exists():
         inputs.extend(sorted(md_dir.glob("*.md")))
+    if not inputs:
+        raise typer.BadParameter(f"No PDF in {pdf_dir} and no Markdown file in {md_dir}.")
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pipeline = IngestPipeline(out_dir=out_dir, use_grobid=use_grobid)
     console.print(f"[bold]Ingesting {len(inputs)} files -> {out_dir}[/bold]")
     results = pipeline.ingest_many(inputs, workers=workers)
     console.print(f"[green]Done:[/green] {len(results)} papers persisted.")
@@ -88,6 +90,7 @@ def index_visual(
     """Build the ColPali visual index over rendered PDF pages."""
     from scholarpeer.index.colpali_indexer import ColPaliIndexer
     from scholarpeer.index.indexer import load_papers_from_corpus
+    from scholarpeer.ingest.pipeline import list_pdfs
 
     settings = get_settings()
     pdf_dir = pdf_dir or settings.pdf_dir
@@ -98,7 +101,7 @@ def index_visual(
     paper_by_stem = {p.source_pdf.stem if p.source_pdf else p.paper_id: p for p in papers}
 
     total = 0
-    for pdf in sorted(pdf_dir.glob("*.pdf")):
+    for pdf in list_pdfs(pdf_dir):
         paper = paper_by_stem.get(pdf.stem)
         if not paper:
             continue

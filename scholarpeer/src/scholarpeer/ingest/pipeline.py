@@ -156,6 +156,11 @@ class IngestPipeline:
         return md_path, json_path
 
 
+def list_pdfs(folder: Path) -> list[Path]:
+    """All PDFs in ``folder``. On Linux, ``glob("*.pdf")`` leaves out ``PAPER.PDF``."""
+    return sorted(f for f in folder.glob("*") if f.suffix.lower() == ".pdf")
+
+
 def _title_from_filename(path: Path) -> str:
     import re
 
