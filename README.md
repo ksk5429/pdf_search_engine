@@ -1,11 +1,11 @@
 # PDF Search Engine + ScholarPeer
 
-> **Status, 25 December 2026:** paused since April 2026; no new features since then, only corrections (see the [changelog](CHANGELOG.md)). The tagged version v2026.04.1 does not start, so use the `main` branch. The test suites pass today (31 tests for the search engine, 52 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.12; CI runs the tests on Python 3.10 to 3.14 (ScholarPeer from 3.11). Not checked by a person.
+> **Status, 25 December 2026:** paused since April 2026; since then only corrections and two optional API keys (see the [changelog](CHANGELOG.md)). The tagged version v2026.04.1 does not start, so use the `main` branch. The test suites pass today (35 tests for the search engine, 71 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.12 and 3.15; CI runs the tests on Python 3.10 to 3.15 (ScholarPeer on 3.11 to 3.14). Not checked by a person.
 
 This repository ships two complementary tools:
 
 1. **`pdf_search_engine.py` + `convert_to_markdown.py`** — multi-source academic PDF discovery + Markdown conversion (the original tool, see below).
-2. **[`scholarpeer/`](scholarpeer/)** — a citation-grounded multi-agent AI co-reviewer built on top of the corpus you collect with the discovery tool. Implements the [blueprint for an AI co-reviewer](A%20blueprint%20for%20an%20AI%20co-reviewer.md): GROBID + MinerU ingest, Qdrant hybrid retrieval, MARG-style specialist agents (novelty / methodology / clarity / reproducibility / related-work), OpenScholar-style self-feedback, Haiku formatting, hard citation grounding.
+2. **[`scholarpeer/`](scholarpeer/)** — a citation-grounded multi-agent AI co-reviewer built on top of the corpus you collect with the discovery tool. Implements the [blueprint for an AI co-reviewer](A%20blueprint%20for%20an%20AI%20co-reviewer.md): GROBID + MinerU ingest, Qdrant hybrid retrieval, MARG-style specialist agents (novelty / methodology / clarity / reproducibility / related-work), OpenScholar-style self-feedback, Haiku formatting, and a check that every citation key belongs to a passage that was found.
 
 ```
 PDFs (pdf_search_engine.py)
@@ -142,8 +142,10 @@ Ships with 10 pre-configured topics (edit `RESEARCH_TOPICS` in source):
 | `POLITE_EMAIL` | (required) | Your email for Unpaywall and the CrossRef polite pool |
 | `OPENALEX_API_KEY` | (none) | Optional free OpenAlex key, sent as a bearer token |
 | `S2_API_KEY` | (none) | Optional Semantic Scholar key, sent as `x-api-key` |
-| `PDF_DOWNLOAD_DIR` | `./downloads` | Where PDFs are saved |
-| `PDF_OUTPUT_DIR` | `./markdown` | Where markdown files are saved |
+| `PDF_DOWNLOAD_DIR` | `downloads/` next to the program | Where PDFs are saved |
+| `PDF_OUTPUT_DIR` | `markdown/` next to the program | Where markdown files are saved |
+
+After `pip install .` the programs lie among the installed packages, so set both folders then.
 
 ## API Rate Limits
 
@@ -166,7 +168,7 @@ answer when none of this helps or when the server asks for more than a minute.
 pdf_search_engine/
 ├── pdf_search_engine.py    # Multi-source search + download
 ├── convert_to_markdown.py  # PDF-to-Markdown with quality validation
-├── tests/                  # 31 tests of both programs
+├── tests/                  # 35 tests of both programs
 ├── scholarpeer/            # The co-reviewer, a package of its own
 ├── pyproject.toml
 ├── CHANGELOG.md
