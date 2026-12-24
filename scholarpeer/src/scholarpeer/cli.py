@@ -98,7 +98,10 @@ def index_visual(
         paper = paper_by_stem.get(pdf.stem)
         if not paper:
             continue
-        total += indexer.index_pdf(pdf, paper.paper_id)
+        result = indexer.index_pdf(pdf, paper.paper_id)
+        if result.error:
+            console.print(f"[red]Not indexed[/red]: {escape(pdf.name)}: {escape(result.error)}")
+        total += result.pages_indexed
     console.print(f"[green]Visual indexed[/green] {total} pages total.")
 
 

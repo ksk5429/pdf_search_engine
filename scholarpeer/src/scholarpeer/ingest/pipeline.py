@@ -106,7 +106,7 @@ class IngestPipeline:
         log.info("ingest.batch.start", count=len(paths), workers=workers)
         results: list[IngestResult] = []
 
-        # MinerU is GPU-bound — keep it sequential. GROBID is IO-bound — parallelize later.
+        # GROBID runs in parallel, ``MinerUParser`` lets one PDF through at a time.
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = []
             for p in paths:

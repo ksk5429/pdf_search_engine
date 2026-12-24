@@ -31,7 +31,7 @@ class CrossEncoderReranker:
         self._model = FlagReranker(
             self._model_name,
             use_fp16=(self._device != "cpu"),
-            device=self._device,
+            devices=self._device,
         )
 
     def rerank(
