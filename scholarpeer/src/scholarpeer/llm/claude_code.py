@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import os
 
-from scholarpeer.llm.base import LLMError, map_model_alias
+from scholarpeer.llm.base import CUT_STOP_REASONS, LLMError, map_model_alias
 from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
@@ -76,6 +76,9 @@ class ClaudeCodeBackend:
                     saw_result = True
                     if msg.is_error:  # e.g. not logged in; the text is then the error message
                         raise LLMError(msg.result or msg.subtype)
+                    # Older versions of the SDK have no stop_reason
+                    if getattr(msg, "stop_reason", None) in CUT_STOP_REASONS:
+                        parts.clear()
         except Exception as exc:  # noqa: BLE001
             raise LLMError(f"Claude Code query failed: {exc}") from exc
 

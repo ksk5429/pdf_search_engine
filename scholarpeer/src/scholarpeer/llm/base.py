@@ -14,6 +14,11 @@ from scholarpeer.logging import get_logger
 log = get_logger(__name__)
 
 
+# An answer that ends with one of these is refused or cut. Both backends return "" for it,
+# because the part written before the stop must not pass for a whole answer.
+CUT_STOP_REASONS = frozenset({"refusal", "max_tokens", "model_context_window_exceeded"})
+
+
 class LLMError(RuntimeError):
     """Any provider-side failure surfaced back to callers."""
 

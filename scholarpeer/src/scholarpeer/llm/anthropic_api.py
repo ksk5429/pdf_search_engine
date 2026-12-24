@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from anthropic import Anthropic, APIError
 
-from scholarpeer.llm.base import LLMError
+from scholarpeer.llm.base import CUT_STOP_REASONS, LLMError
 from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
@@ -46,8 +46,8 @@ class AnthropicBackend:
         except APIError as exc:
             raise LLMError(f"Anthropic API call failed: {exc}") from exc
         text = "".join(b.text for b in resp.content if b.type == "text")
-        if resp.stop_reason in ("refusal", "max_tokens"):
-            text = ""  # The part written before the stop must not pass for a whole answer.
+        if resp.stop_reason in CUT_STOP_REASONS:
+            text = ""
         if not text:
             # Same contract as the Claude Code backend: callers treat "" as no output.
             log.warning("anthropic.empty_response", model=model, stop_reason=resp.stop_reason)

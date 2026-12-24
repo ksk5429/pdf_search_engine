@@ -99,7 +99,7 @@ def test_response_without_text_is_logged_with_stop_reason(stop_reason, monkeypat
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens", "model_context_window_exceeded"])
 def test_cut_or_refused_answer_is_no_answer(stop_reason):
     backend, _ = _backend([_thinking(), _text("## Summary\n\nThe pap")], stop_reason)
     assert _call(backend) == ""
@@ -169,6 +169,19 @@ def test_claude_code_answers_without_tools(claude_code):
     assert _call(ClaudeCodeBackend()) == "answer"
     assert claude_code.options.tools == []
     assert claude_code.options.model == "sonnet"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("stop_reason", "answer"), [("end_turn", "The pap"), ("refusal", ""), ("max_tokens", "")]
+)
+def test_claude_code_cut_or_refused_answer_is_no_answer(claude_code, stop_reason, answer):
+    text = claude_code.AssistantMessage(content=[claude_code.TextBlock(text="The pap")])
+    done = claude_code.ResultMessage(
+        is_error=False, subtype="success", result="The pap", stop_reason=stop_reason
+    )
+    claude_code.messages = [text, done]
+    assert _call(ClaudeCodeBackend()) == answer
 
 
 @pytest.mark.unit
