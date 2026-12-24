@@ -258,7 +258,7 @@ def get_json(url, params, headers=None):
             break
         asked = resp.headers.get("Retry-After", "")
         wait = int(asked) + 1 if asked.isdigit() else backoff
-        if wait > 60:
+        if wait > 61:
             break  # the limit of the day is used up
         log.info(f"  Rate limited, waiting {wait}s...")
         time.sleep(wait)

@@ -395,7 +395,7 @@ def test_requests_carry_year_limit_and_key():
 def test_rate_limit():
     """Wait as long as the server asks, but not for the next day."""
     engine = pdf_search_engine
-    for asked, requests_sent, waits, papers in (("11", 2, [12], 1), (None, 2, [10], 1), ("39000", 1, [], 0)):
+    for asked, requests_sent, waits, papers in (("11", 2, [12], 1), ("60", 2, [61], 1), (None, 2, [10], 1), ("39000", 1, [], 0)):
         limited = Reply(status=429, **({"Retry-After": asked} if asked else {}))
         replies = [limited, Reply({"results": [work("scour", 1)]})]
         slept, real_get, real_sleep = [], engine.requests.get, engine.time.sleep
