@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -30,6 +31,7 @@ from pdf_search_engine import (
     DOMAIN_KEYWORDS,
 )
 from convert_to_markdown import (
+    find_existing_md,
     pdf_to_md_name,
     validate_markdown,
 )
@@ -391,6 +393,56 @@ def test_converted_papers_are_known():
     assert not is_known("", "Scour: another review", known)
 
 
+# ── Conversion ────────────────────────────────────────────────────────
+
+def test_pdf_to_md_name_never_keeps_the_pdf_name():
+    """An upper-case extension must not make the Markdown overwrite the PDF."""
+    assert pdf_to_md_name("Report.PDF") == "Report.md"
+
+
+def test_find_existing_md():
+    """Same paper under another name: yes. Another paper of the same author: no."""
+    pdf = "(2020 Zhang) Scour around monopile foundations in sand.pdf"
+    names = {
+        "(Zhang 2020)Scour around monopile foundations in sand.md": True,
+        "(2020 Zhang et al.) Scour around monopile foundations in sand.md": True,
+        "(2020 Zhang) Scour around monopile foundations in clay.md": False,
+        "(2021 Zhang) Scour around monopile foundations in sand.md": False,
+    }
+    for name, expected in names.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / name).touch()
+            assert (find_existing_md(pdf, Path(tmp)) is not None) == expected, name
+
+
+def test_convert_folder():
+    """The command should convert every PDF of a folder and write its log there."""
+    import pymupdf
+
+    paragraph = "The pile was pushed sideways in dry sand and its movement was measured. " * 8
+    titles = ["Scour around monopile groups", "Bearing capacity of monopile foundations"]
+    script = Path(__file__).parent.parent / "convert_to_markdown.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf_dir, md_dir = Path(tmp) / "pdfs", Path(tmp) / "markdown"
+        pdf_dir.mkdir()
+        for title in titles:
+            with pymupdf.open() as doc:
+                page = doc.new_page()
+                page.insert_text((72, 72), title, fontsize=18)
+                for i in range(4):
+                    page.insert_textbox((72, 100 + i * 150, 520, 240 + i * 150), paragraph, fontsize=11)
+                doc.save(pdf_dir / f"(2020 Zhang) {title}.pdf")
+        run = subprocess.run(
+            [sys.executable, str(script), "--pdf-dir", str(pdf_dir), "--output-dir", str(md_dir)],
+            capture_output=True, text=True, errors="replace",
+        )
+        assert run.returncode == 0, run.stderr[-500:]
+        for title in titles:
+            text = (md_dir / f"(2020 Zhang) {title}.md").read_text(encoding="utf-8")
+            assert title in text and "The pile was pushed sideways" in text
+        assert (pdf_dir / "conversion_log.json").exists()
+
+
 # ── Runner ────────────────────────────────────────────────────────────
 
 def run_all():
@@ -423,6 +475,9 @@ def run_all():
         test_rate_limit,
         test_direct_pdf_link_comes_first,
         test_converted_papers_are_known,
+        test_pdf_to_md_name_never_keeps_the_pdf_name,
+        test_find_existing_md,
+        test_convert_folder,
     ]
 
     passed = 0
