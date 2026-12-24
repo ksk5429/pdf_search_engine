@@ -64,9 +64,12 @@ class LeaderAgent:
 
     # ── main entry ───────────────────────────────────────────────────────
 
-    def review(self, paper: Paper) -> Review:
-        session_id = str(uuid.uuid4())
-        retrieval_log = RetrievalLog(session_id=session_id)
+    def review(self, paper: Paper, retrieval_log: RetrievalLog | None = None) -> Review:
+        """Review ``paper``. Every passage found is added to ``retrieval_log``, which
+        ``verify_grounding`` needs afterwards."""
+        if retrieval_log is None:
+            retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
+        session_id = retrieval_log.session_id
         log.info("leader.start", session=session_id, paper=paper.paper_id, title=paper.title[:80])
 
         self._plan_and_retrieve(paper, retrieval_log)

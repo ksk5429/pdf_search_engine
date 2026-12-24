@@ -1,0 +1,97 @@
+"""The whole ``scholarpeer review`` command with stand-ins for Qdrant and the models."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from typer.testing import CliRunner
+
+from scholarpeer import config
+from scholarpeer.cli import app
+from scholarpeer.llm import base
+from scholarpeer.schemas.paper import Paper
+from scholarpeer.schemas.retrieval import Chunk, RetrievalHit
+
+KNOWN = Paper.make_id(title="A paper of the corpus")
+
+
+class FakeRetriever:
+    """Finds the same passage for every query and logs it like ``HybridRetriever``."""
+
+    def search(self, query, *, log_to=None, rerank=True):
+        chunk = Chunk(
+            chunk_id="abc123def456",
+            paper_id=KNOWN,
+            text="Scour was measured with sonar.",
+            token_count=6,
+            order_in_paper=0,
+        )
+        hits = [RetrievalHit(chunk=chunk, score=0.9, rank=0, retriever="fused")]
+        if log_to is not None:
+            log_to.append(query, hits)
+        return hits
+
+
+class FakeBackend:
+    """Answers like the critic, the formatter or a specialist, depending on the prompt."""
+
+    name = "claude_code"
+
+    def __init__(self):
+        self.specialist = json.dumps(
+            [
+                {
+                    "severity": "major",
+                    "comment": "The scour depth is not compared with earlier tests.",
+                    "evidence_citations": [f"SP:{KNOWN}"],
+                }
+            ]
+        )
+        self.formatted = f"## Summary\n\nThe comparison is missing [SP:{KNOWN}]."
+
+    def complete(self, *, system, user, model, max_tokens):
+        if "meta-reviewer" in system:
+            return '["scour depth near monopiles"]'
+        answer = self.formatted if "format peer reviews" in system else self.specialist
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def backend(monkeypatch, tmp_path):
+    fake = FakeBackend()
+    monkeypatch.setattr(base, "_CACHED", fake)
+    monkeypatch.setattr(config, "_REPO_ROOT", tmp_path)  # data/corpus and data/cache
+    monkeypatch.setattr("scholarpeer.retrieve.hybrid.HybridRetriever", FakeRetriever)
+    monkeypatch.setattr("scholarpeer.ingest.grobid.GrobidClient.is_alive", lambda self: False)
+    config.reset_settings_cache()
+    yield fake
+    config.reset_settings_cache()
+
+
+def run_review(folder):
+    target = folder / "(2024 Lee) A target paper.md"
+    target.write_text("# Abstract\n\nWe study scour.\n\n# Method\n\nWe measure.\n", encoding="utf-8")
+    result = CliRunner().invoke(app, ["review", str(target), "--output", str(folder / "out.md")])
+    return result, " ".join(result.output.split())
+
+
+@pytest.mark.unit
+def test_retrieved_citations_give_no_warning(backend, tmp_path):
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    assert "WARNING" not in output
+    assert (tmp_path / "out.md").read_text(encoding="utf-8") == backend.formatted
+    review = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert len(review["comments"]) == 5
+    assert review["recommendation"] == "major revision"
+
+
+@pytest.mark.unit
+def test_citations_invented_by_the_formatter_are_named(backend, tmp_path):
+    backend.formatted += " See [SP:ffffffffffff] and [DOI:10.1000/invented]."
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    assert "WARNING: 2 ungrounded citations: SP:ffffffffffff, DOI:10.1000/invented" in output

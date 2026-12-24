@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import typer
@@ -172,18 +173,18 @@ def review(
 
     retriever = HybridRetriever()
     leader = LeaderAgent(retriever=retriever, enable_self_feedback=self_feedback)
-    draft = leader.review(paper)
-
-    if verify:
-        retrieval_log = RetrievalLog(session_id=draft.session_id)
-        report = verify_grounding(draft, retrieval_log)
-        if not report.grounded:
-            console.print(
-                f"[red]WARNING[/red]: {len(report.invalid_citations)} ungrounded citations."
-            )
+    retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
+    draft = leader.review(paper, retrieval_log)
 
     formatter = ReviewFormatter()
     md = formatter.format_markdown(draft)
+    if verify:
+        report = verify_grounding(draft, retrieval_log, md)
+        if not report.grounded:
+            console.print(
+                f"[red]WARNING[/red]: {len(report.invalid_citations)} ungrounded citations: "
+                + ", ".join(report.invalid_citations)
+            )
     output.write_text(md, encoding="utf-8")
     output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
     console.print(f"[green]Review written to[/green] {output}")

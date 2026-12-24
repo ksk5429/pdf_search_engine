@@ -74,3 +74,24 @@ def test_multiple_ungrounded_deduped():
     report = verify_grounding(review, log)
     assert report.invalid_citations == ("SP:nope00000001",)
     assert report.total == 1
+
+
+@pytest.mark.unit
+def test_all_forms_of_a_key_are_read():
+    pid = Paper.make_id(title="t")
+    log = _log_with(pid)
+    comment = ReviewerComment(
+        role=SpecialistRole.NOVELTY,
+        severity=ReviewSeverity.MAJOR,
+        comment=f"Known [SP:{pid}], in a list [SP:{pid}, SP:fffffffffff1], (SP:fffffffffff2).",
+        evidence_citations=(f"[SP:{pid}]", "Smith 2020"),
+    )
+    review = Review(target_paper_id=pid, target_title="t", summary="x", comments=[comment])
+    report = verify_grounding(review, log, "Final text [DOI:10.1016/S0266-1144(03)00012-3].")
+    assert report.invalid_citations == (
+        "Smith 2020",
+        "SP:fffffffffff1",
+        "SP:fffffffffff2",
+        "DOI:10.1016/S0266-1144(03)00012-3",
+    )
+    assert (report.total, report.valid) == (5, 1)
