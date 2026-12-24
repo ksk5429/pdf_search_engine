@@ -46,7 +46,7 @@ dependencies = [
 
   # LLM clients
   "anthropic>=0.39",
-  "claude-agent-sdk>=0.1.0",
+  "claude-agent-sdk>=0.1.18",
 
   # Text processing
   "tiktoken>=0.7",

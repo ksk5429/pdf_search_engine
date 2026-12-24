@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from scholarpeer import config
 from scholarpeer.cli import app
-from scholarpeer.llm import base
+from scholarpeer.llm import LLMError, base
 from scholarpeer.schemas.paper import Paper
 from scholarpeer.schemas.retrieval import Chunk, RetrievalHit
 
@@ -48,12 +48,17 @@ class FakeBackend:
                 }
             ]
         )
+        self.novelty = self.specialist
+        self.critic = '["scour depth near monopiles"]'
         self.formatted = f"## Summary\n\nThe comparison is missing [SP:{KNOWN}]."
 
     def complete(self, *, system, user, model, max_tokens):
         if "meta-reviewer" in system:
-            return '["scour depth near monopiles"]'
-        answer = self.formatted if "format peer reviews" in system else self.specialist
+            answer = self.critic
+        elif "format peer reviews" in system:
+            answer = self.formatted
+        else:
+            answer = self.novelty if "NOVELTY" in system else self.specialist
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -95,3 +100,34 @@ def test_citations_invented_by_the_formatter_are_named(backend, tmp_path):
     result, output = run_review(tmp_path)
     assert result.exit_code == 0, result.exception
     assert "WARNING: 2 ungrounded citations: SP:ffffffffffff, DOI:10.1000/invented" in output
+
+
+@pytest.mark.unit
+def test_a_failed_formatter_keeps_the_draft(backend, tmp_path):
+    backend.formatted = ""  # what both backends return for a cut or refused answer
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 1
+    assert "Review failed: The formatter returned no text" in output
+    assert not (tmp_path / "out.md").exists()
+    assert len(json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["comments"]) == 5
+
+
+@pytest.mark.unit
+def test_no_review_when_every_specialist_fails(backend, tmp_path):
+    backend.specialist = backend.novelty = LLMError("not logged in")
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 1
+    assert "Review failed: No specialist returned a comment" in output
+    assert not (tmp_path / "out.md").exists()
+    assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.unit
+def test_a_review_without_one_specialist_says_so(backend, tmp_path):
+    backend.novelty = LLMError("overloaded")
+    backend.critic = LLMError("overloaded")
+    result, _ = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    review = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert len(review["comments"]) == 4
+    assert review["summary"].endswith("No comments from: novelty.")

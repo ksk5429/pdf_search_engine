@@ -23,6 +23,7 @@ from scholarpeer.agents.specialists import (
     ReproducibilitySpecialist,
 )
 from scholarpeer.config import get_settings
+from scholarpeer.llm import LLMError
 from scholarpeer.logging import get_logger
 from scholarpeer.retrieve.hybrid import HybridRetriever
 from scholarpeer.schemas.paper import Paper
@@ -76,11 +77,15 @@ class LeaderAgent:
 
         specialist_inputs = self._build_specialist_inputs(paper, retrieval_log)
         comments = self._dispatch_specialists(specialist_inputs)
+        if not comments:
+            raise LLMError("No specialist returned a comment, see the log. There is no review.")
+        answered = {c.role for c in comments}
+        silent = [s.role.value for s in self._specialists if s.role not in answered]
 
         review = Review(
             target_paper_id=paper.paper_id,
             target_title=paper.title,
-            summary=self._build_summary(paper, comments),
+            summary=self._build_summary(paper, comments, silent),
             comments=comments,
             strengths=[c.comment for c in comments if c.severity.value == "strength"][:5],
             weaknesses=[c.comment for c in comments if c.severity.value in {"critical", "major"}][:10],
@@ -188,7 +193,9 @@ class LeaderAgent:
         return comments
 
     @staticmethod
-    def _build_summary(paper: Paper, comments: list[ReviewerComment]) -> str:
+    def _build_summary(
+        paper: Paper, comments: list[ReviewerComment], silent: Sequence[str] = ()
+    ) -> str:
         n_crit = sum(1 for c in comments if c.severity.value == "critical")
         n_major = sum(1 for c in comments if c.severity.value == "major")
         n_minor = sum(1 for c in comments if c.severity.value == "minor")
@@ -197,6 +204,7 @@ class LeaderAgent:
             f"Review of '{paper.title}'. "
             f"{n_crit} critical, {n_major} major, {n_minor} minor concerns; "
             f"{n_str} notable strengths."
+            + (f" No comments from: {', '.join(silent)}." if silent else "")
         )
 
     @staticmethod

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 
 from scholarpeer.llm.base import LLMError
 from scholarpeer.logging import get_logger
@@ -36,13 +36,18 @@ class AnthropicBackend:
         max_tokens: int,
     ) -> str:
         # No temperature/top_p/top_k and no assistant prefill: current models reject them.
-        resp = self._client.messages.create(
-            model=model,
-            max_tokens=max(max_tokens, _MIN_MAX_TOKENS),
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
+        try:
+            resp = self._client.messages.create(
+                model=model,
+                max_tokens=max(max_tokens, _MIN_MAX_TOKENS),
+                system=system,
+                messages=[{"role": "user", "content": user}],
+            )
+        except APIError as exc:
+            raise LLMError(f"Anthropic API call failed: {exc}") from exc
         text = "".join(b.text for b in resp.content if b.type == "text")
+        if resp.stop_reason in ("refusal", "max_tokens"):
+            text = ""  # The part written before the stop must not pass for a whole answer.
         if not text:
             # Same contract as the Claude Code backend: callers treat "" as no output.
             log.warning("anthropic.empty_response", model=model, stop_reason=resp.stop_reason)

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from scholarpeer.config import get_settings
@@ -153,12 +154,14 @@ def review(
     from scholarpeer.agents.leader import LeaderAgent
     from scholarpeer.eval.citation_grounding import verify_grounding
     from scholarpeer.ingest.pipeline import IngestPipeline
+    from scholarpeer.llm import LLMError
     from scholarpeer.retrieve.hybrid import HybridRetriever
     from scholarpeer.schemas.retrieval import RetrievalLog
     from scholarpeer.synthesize.formatter import ReviewFormatter
 
     settings = get_settings()
     settings.assert_api_keys()
+    output.parent.mkdir(parents=True, exist_ok=True)
 
     pipeline = IngestPipeline()
     if target.suffix.lower() == ".pdf":
@@ -172,12 +175,16 @@ def review(
     paper = result.paper
 
     retriever = HybridRetriever()
-    leader = LeaderAgent(retriever=retriever, enable_self_feedback=self_feedback)
     retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
-    draft = leader.review(paper, retrieval_log)
-
-    formatter = ReviewFormatter()
-    md = formatter.format_markdown(draft)
+    try:
+        leader = LeaderAgent(retriever=retriever, enable_self_feedback=self_feedback)
+        draft = leader.review(paper, retrieval_log)
+        # Saved first: it holds the answers of all specialists if the formatter fails
+        output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
+        md = ReviewFormatter().format_markdown(draft)
+    except LLMError as exc:
+        console.print(f"[red]Review failed[/red]: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
     if verify:
         report = verify_grounding(draft, retrieval_log, md)
         if not report.grounded:
@@ -186,7 +193,6 @@ def review(
                 + ", ".join(report.invalid_citations)
             )
     output.write_text(md, encoding="utf-8")
-    output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
     console.print(f"[green]Review written to[/green] {output}")
 
 

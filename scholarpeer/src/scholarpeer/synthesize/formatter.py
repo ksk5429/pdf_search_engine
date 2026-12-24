@@ -7,7 +7,7 @@ prose-polishes the specialists' grounded comments.
 from __future__ import annotations
 
 from scholarpeer.config import get_settings
-from scholarpeer.llm import LLMBackend, get_backend
+from scholarpeer.llm import LLMBackend, LLMError, get_backend
 from scholarpeer.logging import get_logger
 from scholarpeer.schemas.review import Review
 
@@ -48,5 +48,7 @@ class ReviewFormatter:
             model=self._model,
             max_tokens=self._max_tokens,
         ).strip()
+        if not md:
+            raise LLMError("The formatter returned no text, see the log.")
         log.info("formatter.done", chars=len(md))
         return md
