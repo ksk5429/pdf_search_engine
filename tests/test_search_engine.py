@@ -104,6 +104,7 @@ def test_sanitize_filename_cleans_the_author():
         "Ann O/Neil": "ONeil",
         "x/../../../elsewhere/evil": "x......elsewhereevil",
         "Wh?t": "Wht",
+        "Ann\tLee": "Lee",
         " ": "Unknown",
         "??": "Unknown",
     }.items():

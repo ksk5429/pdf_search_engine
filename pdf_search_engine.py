@@ -417,7 +417,7 @@ def sanitize_filename(title, doi, year, authors):
     """Create a clean filename from paper metadata."""
     # Format: (Year Author1) Title.pdf
     illegal = r'[<>:"/\\|?*\x00-\x1f]'
-    name = re.sub(illegal, "", authors[0]).split() if authors else []
+    name = re.sub(illegal, "", " ".join(authors[0].split())).split() if authors else []
     author = name[-1] if name else "Unknown"
     # Clean title (CrossRef titles can hold line breaks)
     clean_title = re.sub(illegal, "", " ".join((title or "untitled").split()))
