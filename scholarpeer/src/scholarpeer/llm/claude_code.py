@@ -76,8 +76,7 @@ class ClaudeCodeBackend:
                     saw_result = True
                     if msg.is_error:  # e.g. not logged in; the text is then the error message
                         raise LLMError(msg.result or msg.subtype)
-                    # Older versions of the SDK have no stop_reason
-                    if getattr(msg, "stop_reason", None) in CUT_STOP_REASONS:
+                    if msg.stop_reason in CUT_STOP_REASONS:
                         parts.clear()
         except Exception as exc:  # noqa: BLE001
             raise LLMError(f"Claude Code query failed: {exc}") from exc

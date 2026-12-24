@@ -149,6 +149,7 @@ def claude_code(monkeypatch):
     sdk = ModuleType("claude_agent_sdk")
     for name in ("AssistantMessage", "ResultMessage", "TextBlock"):
         setattr(sdk, name, type(name, (SimpleNamespace,), {}))
+    sdk.ResultMessage.stop_reason = None  # the default of the SDK
     sdk.ClaudeAgentOptions = SimpleNamespace
 
     async def query(*, prompt, options):
