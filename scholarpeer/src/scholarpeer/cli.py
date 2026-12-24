@@ -169,6 +169,8 @@ def review(
     from scholarpeer.schemas.retrieval import RetrievalLog
     from scholarpeer.synthesize.formatter import ReviewFormatter
 
+    if output.suffix.lower() == ".json":
+        raise typer.BadParameter("--output names the Markdown file. The JSON file is saved next to it.")
     settings = get_settings()
     settings.assert_api_keys()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -183,8 +185,9 @@ def review(
     if result is None:
         raise typer.BadParameter(f"Could not ingest {target}")
     paper = result.paper
-    if not paper.sections and not paper.abstract:
-        raise typer.BadParameter(f"No text found in {target}. A scanned PDF needs OCR first.")
+    text = " ".join([paper.abstract or "", *(section.text for section in paper.sections)])
+    if sum(char.isalpha() for char in text) < 200:  # a scan can still have its page numbers
+        raise typer.BadParameter(f"Hardly any text in {target}. A scanned PDF needs OCR first.")
 
     retriever = HybridRetriever()
     retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))

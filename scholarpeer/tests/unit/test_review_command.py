@@ -83,13 +83,13 @@ def backend(monkeypatch, tmp_path):
     config.reset_settings_cache()
 
 
-PAPER = "# Abstract\n\nWe study scour.\n\n# Method\n\nWe measure.\n"
+PAPER = "# Abstract\n\nWe study scour.\n\n# Method\n\n" + "We measure the scour depth. " * 10
 
 
-def run_review(folder, text=PAPER):
+def run_review(folder, text=PAPER, output="out.md"):
     target = folder / "(2024 Lee) A target paper.md"
     target.write_text(text, encoding="utf-8")
-    result = CliRunner().invoke(app, ["review", str(target), "--output", str(folder / "out.md")])
+    result = CliRunner().invoke(app, ["review", str(target), "--output", str(folder / output)])
     return result, " ".join(result.output.split())
 
 
@@ -121,11 +121,19 @@ def test_a_review_without_sources_says_so(backend, tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
-def test_a_paper_without_text_is_not_reviewed(backend, tmp_path):
-    result, output = run_review(tmp_path, text="")  # what the parser gives for a scanned PDF
+@pytest.mark.parametrize("text", ["", "1\n\n2\n\nPage 3\n"])  # what a scanned PDF can give
+def test_a_paper_without_text_is_not_reviewed(backend, tmp_path, text):
+    result, output = run_review(tmp_path, text=text)
     assert result.exit_code == 2
-    assert "No text found in" in output
+    assert "Hardly any text in" in output
     assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.unit
+def test_the_two_results_do_not_overwrite_each_other(backend, tmp_path):
+    result, output = run_review(tmp_path, output="out.json")
+    assert result.exit_code == 2
+    assert "names the Markdown file" in output
 
 
 @pytest.mark.unit
