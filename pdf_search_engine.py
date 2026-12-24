@@ -15,7 +15,7 @@ Usage:
   export OPENALEX_API_KEY=your_key     # optional, free: raises OpenAlex's daily budget 10x
 
   python pdf_search_engine.py                  # full search (all topics)
-  python pdf_search_engine.py --test           # test mode (2 topics, 5 results each)
+  python pdf_search_engine.py --test           # test mode (2 topics, 2 queries each)
   python pdf_search_engine.py --topic "scour"  # single topic search
   python pdf_search_engine.py --query "suction caisson lateral load"  # custom query
   python pdf_search_engine.py --no-s2          # skip Semantic Scholar (rate-limited)
@@ -167,13 +167,12 @@ def load_known_papers():
     """Load set of known paper identifiers (DOIs + title hashes)."""
     if DEDUP_FILE.exists():
         return set(json.loads(DEDUP_FILE.read_text(encoding="utf-8")))
-    # Build from existing literature_review filenames
+    # Build from the converted papers: "(Year Author) Title.md"
     known = set()
     if LIT_REVIEW_DIR.exists():
         for f in LIT_REVIEW_DIR.iterdir():
             if f.suffix == ".md":
-                # Hash the filename as a rough dedup key
-                known.add(hashlib.md5(f.stem.lower().encode()).hexdigest()[:16])
+                known.add(title_hash(re.sub(r"^\([^)]*\)", "", f.stem)))
     return known
 
 
@@ -229,8 +228,9 @@ def is_relevant(title):
     """Check if a paper title contains at least one domain keyword."""
     if not title:
         return False
+    # Names and acronyms (OpenSees, CPT) are looked for as they are written above
     title_lower = title.lower()
-    return any(kw in title_lower for kw in DOMAIN_KEYWORDS)
+    return any(kw in title_lower or kw in title for kw in DOMAIN_KEYWORDS)
 
 
 # ── Download Log ───────────────────────────────────────────────────────────
@@ -324,9 +324,9 @@ class SemanticScholarClient:
             for paper in data.get("data", []):
                 oa_pdf = paper.get("openAccessPdf")
                 pdf_url = oa_pdf.get("url") if oa_pdf else None
-                ext_ids = paper.get("externalIds", {})
+                ext_ids = paper.get("externalIds") or {}
                 doi = ext_ids.get("DOI", "")
-                authors = [a.get("name", "") for a in paper.get("authors", [])[:3]]
+                authors = [a["name"] for a in paper.get("authors", [])[:3] if a.get("name")]
                 results.append({
                     "title": paper.get("title", ""),
                     "doi": doi,
@@ -371,7 +371,7 @@ class CrossRefClient:
             "rows": max_results,
             "filter": f"from-pub-date:{min_year}",
             "sort": "relevance",
-            "select": "DOI,title,author,published-print,is-referenced-by-count",
+            "select": "DOI,title,author,published-print,issued,is-referenced-by-count",
             "mailto": EMAIL,
         }
         try:
@@ -383,7 +383,8 @@ class CrossRefClient:
                 doi = item.get("DOI", "")
                 titles = item.get("title", [])
                 title = titles[0] if titles else ""
-                pub_date = item.get("published-print", {})
+                # Papers that appeared online only have no printed date
+                pub_date = item.get("published-print") or item.get("issued") or {}
                 parts = pub_date.get("date-parts", [[None]])[0]
                 year = parts[0] if parts else None
                 authors = []
@@ -412,15 +413,20 @@ def sanitize_filename(title, doi, year, authors):
     """Create a clean filename from paper metadata."""
     # Format: (Year Author1) Title.pdf
     author = authors[0].split()[-1] if authors else "Unknown"
-    # Clean title
-    clean_title = re.sub(r'[<>:"/\\|?*]', '', title or "untitled")
+    # Clean title (CrossRef titles can hold line breaks)
+    clean_title = re.sub(r'[<>:"/\\|?*]', '', " ".join((title or "untitled").split()))
     clean_title = clean_title[:120]  # limit length
     year_str = str(year) if year else "XXXX"
     return f"({year_str} {author}) {clean_title}.pdf"
 
 
 def download_pdf(url, filepath, timeout=60):
-    """Download a PDF file from URL. Returns True on success."""
+    """Download a PDF file from URL. Returns True on success.
+
+    ``filepath`` only appears when the whole file has arrived and is a PDF, because
+    the next run takes every file in the folder as a paper that is already there.
+    """
+    part = filepath.with_name("download.part")
     try:
         headers = {
             "User-Agent": f"Mozilla/5.0 (academic-research; mailto:{EMAIL})" if EMAIL else "Mozilla/5.0",
@@ -432,7 +438,7 @@ def download_pdf(url, filepath, timeout=60):
         content_type = resp.headers.get("Content-Type", "")
 
         # Stream download — check magic bytes from the first chunk
-        with open(filepath, "wb") as f:
+        with open(part, "wb") as f:
             first_chunk = True
             for chunk in resp.iter_content(chunk_size=8192):
                 if first_chunk:
@@ -440,25 +446,22 @@ def download_pdf(url, filepath, timeout=60):
                     is_pdf_type = "pdf" in content_type.lower() or "octet-stream" in content_type.lower()
                     if not is_pdf_type and not chunk.startswith(b"%PDF"):
                         log.debug(f"Not a PDF: {url} (type: {content_type})")
-                        f.close()
-                        filepath.unlink(missing_ok=True)
                         return False
                 f.write(chunk)
 
         # Validate: must be >10KB and start with %PDF
-        if filepath.stat().st_size < 10000:
-            filepath.unlink(missing_ok=True)
+        if part.stat().st_size < 10000:
             return False
-        with open(filepath, "rb") as f:
+        with open(part, "rb") as f:
             if not f.read(5).startswith(b"%PDF"):
-                filepath.unlink(missing_ok=True)
                 return False
+        part.replace(filepath)
         return True
     except Exception as e:
         log.debug(f"Download failed {url}: {e}")
-        if filepath.exists():
-            filepath.unlink(missing_ok=True)
         return False
+    finally:
+        part.unlink(missing_ok=True)
 
 
 # ── Main Pipeline ──────────────────────────────────────────────────────────
@@ -472,16 +475,16 @@ def search_topic(topic, clients, known_set, max_results=MAX_RESULTS_PER_QUERY):
         log.info(f"  Searching: '{query}'")
 
         # OpenAlex (primary — best for OA papers)
-        results = openalex.search(query, max_results=max_results)
+        results = openalex.search(query, max_results=max_results, min_year=MIN_YEAR)
         time.sleep(REQUEST_DELAY)
 
         # Semantic Scholar (secondary — good citation data)
         if not SKIP_S2:
-            results += semantic.search(query, max_results=max_results)
+            results += semantic.search(query, max_results=max_results, min_year=MIN_YEAR)
             time.sleep(REQUEST_DELAY * 3)  # S2 is more rate-limited
 
         # CrossRef (tertiary — for DOI discovery)
-        results += crossref.search(query, max_results=20)
+        results += crossref.search(query, max_results=min(max_results, 20), min_year=MIN_YEAR)
         time.sleep(REQUEST_DELAY)
 
         for paper in results:
@@ -573,7 +576,8 @@ def run_pipeline(topics=None, test_mode=False):
             filename = sanitize_filename(title, doi, paper["year"], paper["authors"])
             filepath = DOWNLOAD_DIR / filename
 
-            if filepath.exists():
+            # Versions before December 2026 left empty files behind: try those again
+            if filepath.exists() and filepath.stat().st_size > 0:
                 mark_known(doi, title, known_set)
                 continue
 
@@ -609,9 +613,9 @@ def run_pipeline(topics=None, test_mode=False):
         }
         log.info(f"  Topic complete: {topic_downloaded} new PDFs downloaded")
 
-    # Save state
-    save_known_papers(known_set)
-    save_log(download_log)
+        # Save state after each topic, so that a stopped run loses little
+        save_known_papers(known_set)
+        save_log(download_log)
 
     # Print summary
     log.info(f"\n{'='*60}")
@@ -634,7 +638,7 @@ def main():
     global MIN_YEAR, MAX_RESULTS_PER_QUERY, SKIP_S2, DOWNLOAD_DIR, LIT_REVIEW_DIR, LOG_FILE, DEDUP_FILE
 
     parser = argparse.ArgumentParser(description="Academic PDF Search & Download Engine")
-    parser.add_argument("--test", action="store_true", help="Test mode (2 topics, 5 results)")
+    parser.add_argument("--test", action="store_true", help="Test mode (2 topics, 2 queries each, at most 10 results per source)")
     parser.add_argument("--topic", type=str, help="Search a single topic by name")
     parser.add_argument("--query", type=str, help="Run a custom search query")
     parser.add_argument("--min-year", type=int, default=MIN_YEAR, help=f"Minimum year (default: {MIN_YEAR})")
@@ -680,6 +684,7 @@ def main():
         else:
             log.error(f"Unknown topic: {args.topic}")
             log.info(f"Available: {[t['name'] for t in RESEARCH_TOPICS]}")
+            sys.exit(1)
     else:
         run_pipeline(test_mode=args.test)
 
