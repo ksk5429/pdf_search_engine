@@ -1,6 +1,6 @@
 # PDF Search Engine + ScholarPeer
 
-> **Status, 25 December 2026:** paused since April 2026; no new features since then. The test suites pass today (20 tests for the search engine, 33 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.11, 3.12, 3.13 and 3.14; not checked by a person.
+> **Status, 25 December 2026:** paused since April 2026; no new features since then, only corrections (see the [changelog](CHANGELOG.md)). The tagged version v2026.04.1 does not start, so use the `main` branch. The test suites pass today (31 tests for the search engine, 52 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.12; CI runs the tests on Python 3.10 to 3.14 (ScholarPeer from 3.11). Not checked by a person.
 
 This repository ships two complementary tools:
 
@@ -13,12 +13,14 @@ PDFs (pdf_search_engine.py)
 Markdown corpus (convert_to_markdown.py)
     v
 ScholarPeer ingest -> Qdrant index -> Claude Agent SDK review
-                                          [SP:abc] / [OA:W...] / [S2:...]
+                                          with [SP:abc] citations
 ```
 
 Validated end-to-end on April 19, 2026: 1,947 papers ingested, 135,754 chunks indexed in
 local Qdrant, hybrid dense (BGE-M3) + BM25 retrieval working. These are the author's
-measurements of April 2026 on the author's own corpus; they were not repeated. See [`scholarpeer/README.md`](scholarpeer/README.md) for setup and `scholarpeer/CHANGELOG.md` for feature list.
+measurements of April 2026 on the author's own corpus; they were not repeated. A review searches this local
+corpus only; the OpenAlex and Semantic Scholar clients of ScholarPeer are not part of it yet.
+See [`scholarpeer/README.md`](scholarpeer/README.md) for setup and limits, and [`scholarpeer/CHANGELOG.md`](scholarpeer/CHANGELOG.md) for the feature list.
 
 ---
 
