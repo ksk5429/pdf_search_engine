@@ -11,7 +11,8 @@ Sources (priority order):
   4. CrossRef        -- metadata + reference chaining
 
 Usage:
-  export POLITE_EMAIL=your@email.com   # required for API access
+  export POLITE_EMAIL=your@email.com   # required by Unpaywall and the CrossRef polite pool
+  export OPENALEX_API_KEY=your_key     # optional, free: raises OpenAlex's daily budget 10x
 
   python pdf_search_engine.py                  # full search (all topics)
   python pdf_search_engine.py --test           # test mode (2 topics, 5 results each)
@@ -43,8 +44,11 @@ LIT_REVIEW_DIR = Path(os.environ.get("PDF_OUTPUT_DIR", Path(__file__).parent / "
 LOG_FILE = DOWNLOAD_DIR / "download_log.json"
 DEDUP_FILE = DOWNLOAD_DIR / "known_papers.json"
 
-# Email for polite API pools (required by OpenAlex, Unpaywall, CrossRef)
+# Email for Unpaywall (required) and the CrossRef polite pool
 EMAIL = os.environ.get("POLITE_EMAIL", "")
+# OpenAlex replaced its email "polite pool" with API keys in 2026; without a key
+# all callers on one network share a small free daily budget.
+OPENALEX_API_KEY = os.environ.get("OPENALEX_API_KEY", "")
 MAX_RESULTS_PER_QUERY = 50
 MIN_YEAR = 2018
 REQUEST_DELAY = 1.0
@@ -254,10 +258,11 @@ class OpenAlexClient:
             "select": "id,doi,title,publication_year,open_access,authorships,primary_location,cited_by_count",
             "sort": "relevance_score:desc",
             "per_page": min(max_results, 50),
-            "mailto": EMAIL,
         }
+        # Key in a header, not the URL, so it never shows up in logged URLs.
+        headers = {"Authorization": f"Bearer {OPENALEX_API_KEY}"} if OPENALEX_API_KEY else {}
         try:
-            resp = requests.get(self.BASE, params=params, timeout=30)
+            resp = requests.get(self.BASE, params=params, headers=headers, timeout=30)
             resp.raise_for_status()
             data = resp.json()
             results = []
@@ -435,6 +440,8 @@ def download_pdf(url, filepath, timeout=60):
                     is_pdf_type = "pdf" in content_type.lower() or "octet-stream" in content_type.lower()
                     if not is_pdf_type and not chunk.startswith(b"%PDF"):
                         log.debug(f"Not a PDF: {url} (type: {content_type})")
+                        f.close()
+                        filepath.unlink(missing_ok=True)
                         return False
                 f.write(chunk)
 

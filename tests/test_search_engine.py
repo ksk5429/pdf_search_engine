@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Set dummy email so module loads without error
 os.environ.setdefault("POLITE_EMAIL", "test@example.com")
 
+import pdf_search_engine
 from pdf_search_engine import (
+    OpenAlexClient,
+    download_pdf,
     title_hash,
     sanitize_filename,
     is_relevant,
@@ -154,6 +159,59 @@ def test_validate_markdown_few_paragraphs():
     assert any("paragraph" in i for i in issues)
 
 
+class _FakeResponse:
+    """Minimal stand-in for a streamed requests.Response."""
+
+    def __init__(self, content_type, chunks, json_data=None):
+        self.headers = {"Content-Type": content_type}
+        self._chunks = chunks
+        self._json = json_data or {}
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size=8192):
+        yield from self._chunks
+
+    def json(self):
+        return self._json
+
+
+def test_download_pdf_non_pdf_leaves_no_file():
+    """A download that is not a PDF (HTML landing page) must leave no file behind."""
+    fake = _FakeResponse("text/html; charset=utf-8", [b"<!DOCTYPE html><html>paywall</html>"])
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "paper.pdf"
+        with mock.patch.object(pdf_search_engine.requests, "get", return_value=fake):
+            ok = download_pdf("https://example.org/landing", target)
+        assert ok is False
+        assert not target.exists(), "non-PDF download left an empty file behind"
+
+
+def test_openalex_sends_api_key_not_email():
+    """OpenAlex dropped the mailto polite pool; the client sends its API key instead."""
+    fake = _FakeResponse("application/json", [], json_data={"results": []})
+    with mock.patch.object(pdf_search_engine, "OPENALEX_API_KEY", "test-key", create=True), \
+            mock.patch.object(pdf_search_engine.requests, "get", return_value=fake) as get:
+        OpenAlexClient().search("suction caisson", max_results=5)
+    params = get.call_args.kwargs["params"]
+    assert "mailto" not in params
+    assert "api_key" not in params  # the key goes in a header, never in a logged URL
+    assert get.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+
+
+def test_openalex_without_key_sends_no_key():
+    """Without OPENALEX_API_KEY the request runs keyless (shared free budget)."""
+    fake = _FakeResponse("application/json", [], json_data={"results": []})
+    with mock.patch.object(pdf_search_engine, "OPENALEX_API_KEY", "", create=True), \
+            mock.patch.object(pdf_search_engine.requests, "get", return_value=fake) as get:
+        OpenAlexClient().search("suction caisson", max_results=5)
+    params = get.call_args.kwargs["params"]
+    assert "api_key" not in params
+    assert "mailto" not in params
+    assert "Authorization" not in get.call_args.kwargs.get("headers", {})
+
+
 # ── Runner ────────────────────────────────────────────────────────────
 
 def run_all():
@@ -175,6 +233,9 @@ def run_all():
         test_validate_markdown_too_short,
         test_validate_markdown_too_few_words,
         test_validate_markdown_few_paragraphs,
+        test_download_pdf_non_pdf_leaves_no_file,
+        test_openalex_sends_api_key_not_email,
+        test_openalex_without_key_sends_no_key,
     ]
 
     passed = 0
