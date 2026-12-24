@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     colpali_model: str = Field(default="vidore/colqwen2.5-v0.2")
     device: Literal["cuda", "cpu", "mps"] = Field(default="cuda")
 
+    llm_backend: str = Field(default="claude_code")  # claude_code | anthropic
     leader_model: str = Field(default="claude-opus-5-6")
     specialist_model: str = Field(default="claude-sonnet-5-6")
     formatter_model: str = Field(default="claude-haiku-5-5")
@@ -162,10 +163,7 @@ class Settings(BaseSettings):
         the default), ``ANTHROPIC_API_KEY`` is not required — auth flows through
         the local ``claude`` CLI.
         """
-        import os
-
-        backend = os.environ.get("SP_LLM_BACKEND", "claude_code").lower()
-        if backend == "anthropic":
+        if self.llm_backend.lower() == "anthropic":
             key = self.anthropic_api_key.get_secret_value()
             if not key or key.endswith("REPLACE_ME"):
                 raise RuntimeError(

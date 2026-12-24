@@ -11,7 +11,7 @@ import yaml
 from anthropic import APIError
 
 from scholarpeer.config import Settings
-from scholarpeer.llm import LLMError, anthropic_api, map_model_alias
+from scholarpeer.llm import LLMError, anthropic_api, base, get_backend, map_model_alias
 from scholarpeer.llm.anthropic_api import AnthropicBackend
 from scholarpeer.llm.claude_code import ClaudeCodeBackend
 
@@ -178,3 +178,20 @@ def test_claude_code_error_message_is_no_answer(claude_code):
     claude_code.messages = [text, done]
     with pytest.raises(LLMError, match="Limit reached"):
         _call(ClaudeCodeBackend())
+
+
+@pytest.mark.unit
+def test_backend_can_be_chosen_in_the_env_file(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("SP_LLM_BACKEND=anthropic\n", encoding="utf-8")
+    monkeypatch.delenv("SP_LLM_BACKEND", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY not set"):
+        Settings(_env_file=env_file).assert_api_keys()
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    settings = Settings(_env_file=env_file)
+    settings.assert_api_keys()
+    monkeypatch.setattr(base, "get_settings", lambda: settings)
+    monkeypatch.setattr(base, "_CACHED", None)
+    assert get_backend().name == "anthropic"
