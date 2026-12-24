@@ -56,7 +56,7 @@ Parts marked with `*` exist and can be called from Python, but `scholarpeer revi
 
 All schemas live in [`src/scholarpeer/schemas/`](../src/scholarpeer/schemas). Schemas are Pydantic v2, frozen where possible.
 
-## Citation grounding (hard invariant)
+## Citation grounding
 
 Every `[SOURCE:id]` in the comments and in the finished text is verified against the session's
 `RetrievalLog` by [`scholarpeer.eval.citation_grounding.verify_grounding`](../src/scholarpeer/eval/citation_grounding.py).
@@ -64,9 +64,9 @@ If any citation is ungrounded, the command names it in a warning. The review is 
 correct it or run the command again. The check compares citation keys. It does not test whether a
 passage supports the comment.
 
-This backstops the MARG/OpenScholar-style agent instructions that already require
-citation-only assertions. Without this check the 78–90% hallucination rate
-documented in the blueprint would creep back in.
+It backs up the instructions to the specialists, which ask for a citation with every
+comment except praise. The blueprint names a rate of 78–90% invented citations for
+models that answer without a search.
 
 ## Model routing
 

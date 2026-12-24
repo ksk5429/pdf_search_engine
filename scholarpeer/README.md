@@ -10,7 +10,7 @@ Builds on the blueprint in [`../A blueprint for an AI co-reviewer.md`](../A%20bl
 |---|---|
 | Stage | Alpha, version 0.1.0 of April 2026. |
 | Run with the real models | On 19 April 2026, according to the commit messages: 1,947 Markdown papers ingested, 135,754 chunks indexed and searched, one published paper reviewed through Claude Code (29 comments in 9 minutes). |
-| Works today | 52 unit tests with stand-ins for Qdrant and the models. PDFs are parsed without MinerU and GROBID. Index and search work in an embedded Qdrant with stand-in embeddings. |
+| Works today | 71 unit tests with stand-ins for Qdrant and the models. PDFs are parsed without MinerU and GROBID. Index and search work in an embedded Qdrant with stand-in embeddings. |
 | Not yet | A review does not use OpenAlex, Semantic Scholar, the page images or the entity graph, although their code is here. The corrections of December 2026 were not tried with the real models. |
 | Last checked | 25 Dec 2026, by an AI agent (Claude, the embedding models, MinerU, GROBID and a Qdrant server were not run); no person has checked this |
 
@@ -18,8 +18,9 @@ Builds on the blueprint in [`../A blueprint for an AI co-reviewer.md`](../A%20bl
 
 Given a paper (PDF or Markdown), ScholarPeer writes a structured peer review. It searches a
 local corpus for related passages, and five specialists comment on the paper with these passages
-as their sources. At the end every citation is compared with the passages that were found. This
-finds invented citations. It does not tell whether a passage supports the comment that cites it.
+as their sources. At the end every citation key (`SP:...`, `OA:...`, `S2:...`, `DOI:...`) is compared
+with the passages that were found. This finds invented keys, not references written in words or as a
+link, and it does not tell whether a passage supports the comment that cites it.
 
 ```
 Input paper
@@ -41,7 +42,8 @@ Structured review with [SP:xxx] citations
 
 The corpus, the index and the embedding models stay on your computer. Claude gets the title, the
 abstract, up to 4,000 characters of one section per specialist, and the passages found. GROBID,
-when it runs, looks up the title and the references of the paper at CrossRef.
+when it runs, looks up the title and the references of the paper at CrossRef. `graph-build` sends
+the text of up to 20 chunks of every paper in the corpus to Claude (`--max-chunks`).
 
 ## Quick start
 
@@ -61,7 +63,8 @@ its file name, and its abstract, authors and references are missing.
 ### 2. Python environment
 
 ```bash
-# Python 3.11 or later; PDFs are parsed with pymupdf4llm
+# Python 3.11 to 3.14 (on 3.15 a package that FlagEmbedding needs, cbor, had no wheel on 25 Dec 2026);
+# PDFs are parsed with pymupdf4llm
 pip install -e ".[dev]"
 
 # With MinerU 1.x and ColPali: Python 3.11 to 3.13 and a GPU (CUDA 12.1+)
@@ -101,6 +104,10 @@ scholarpeer search "suction caisson lateral capacity sand" --top-k 10
 scholarpeer review "path/to/target.pdf" --output review.md
 ```
 
+The recommendation in `review.json` is counted from the severities of the comments. It is "none" when one
+of the five specialists gave no answer, and the command warns. The formatter, a model, writes the one in
+`review.md`. If the two differ, `review.json` is right.
+
 The reviewed paper is stored in `data/corpus`, too. If you index it, its own passages count as sources in
 its next review.
 
@@ -115,7 +122,7 @@ its next review.
 | P5 | LightRAG graph | can be built, a review does not use it |
 | P5 | OpenScholar self-feedback | a critic asks for missing evidence and the corpus is searched again, but the specialists do not see the new passages. `--no-self-feedback` saves up to two model calls and leaves the comments the same |
 
-These states are from April 2026. On 25 December 2026 only the unit tests (52 pass without torch
+These states are from April 2026. On 25 December 2026 only the unit tests (71 pass without torch
 or GPU), the parsing without MinerU and an index with stand-in embeddings were run; the services,
 the GPU layers and the agents were not.
 

@@ -49,9 +49,7 @@ agents:
   self_feedback_rounds: 2
 
 safety:
-  require_grounding: true
-  reject_ungrounded_citations: true
-  max_hallucination_tolerance: 0.0
+  require_grounding: true  # not used yet: an unknown citation key only leads to a warning
 
 logging:
   level: INFO

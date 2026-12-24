@@ -1,7 +1,8 @@
-"""Hard grounding check: every [SOURCE:id] in the review must exist in the RetrievalLog.
+"""Citation check: every [SOURCE:id] in the review must exist in the RetrievalLog.
 
-This is the backstop on top of the agent-level instructions. If this check fails,
-the review is considered contaminated with hallucinations and must be regenerated.
+This is the backstop on top of the agent-level instructions. It sees keys, not
+references in words or as a link. ``scholarpeer review`` names the keys that fail
+and still writes the review: correct it or run the command again.
 """
 
 from __future__ import annotations
