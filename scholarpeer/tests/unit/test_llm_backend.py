@@ -1,0 +1,117 @@
+"""Unit tests for the Anthropic API backend, with a fake client (no network)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from scholarpeer.config import Settings
+from scholarpeer.llm import anthropic_api, map_model_alias
+from scholarpeer.llm.anthropic_api import AnthropicBackend
+
+CURRENT_MODELS = {
+    "leader_model": "claude-opus-5-6",
+    "specialist_model": "claude-sonnet-5-6",
+    "formatter_model": "claude-haiku-5-5",
+}
+
+
+class _FakeMessages:
+    def __init__(self, content: list, stop_reason: str = "end_turn") -> None:
+        self.calls: list[dict] = []
+        self._content = content
+        self._stop_reason = stop_reason
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(content=self._content, stop_reason=self._stop_reason)
+
+
+def _backend(content: list, stop_reason: str = "end_turn") -> tuple[AnthropicBackend, _FakeMessages]:
+    backend = AnthropicBackend(api_key="sk-ant-test")
+    fake = _FakeMessages(content, stop_reason)
+    backend._client = SimpleNamespace(messages=fake)  # type: ignore[assignment]
+    return backend, fake
+
+
+def _thinking() -> SimpleNamespace:
+    return SimpleNamespace(type="thinking", thinking="", signature="sig")
+
+
+def _text(text: str) -> SimpleNamespace:
+    return SimpleNamespace(type="text", text=text)
+
+
+def _call(backend: AnthropicBackend, max_tokens: int = 2048) -> str:
+    return backend.complete(
+        system="You are a reviewer.",
+        user="Review this.",
+        model="claude-sonnet-5-6",
+        max_tokens=max_tokens,
+    )
+
+
+@pytest.mark.unit
+def test_request_sends_no_sampling_params_or_prefill():
+    backend, fake = _backend([_text("ok")])
+    _call(backend)
+    kwargs = fake.calls[0]
+    assert set(kwargs) <= {"model", "max_tokens", "system", "messages"}
+    assert kwargs["messages"][-1]["role"] == "user"
+
+
+@pytest.mark.unit
+def test_max_tokens_leaves_room_for_adaptive_thinking():
+    backend, fake = _backend([_text("ok")])
+    _call(backend, max_tokens=1024)
+    assert fake.calls[0]["max_tokens"] >= 16_000
+
+
+@pytest.mark.unit
+def test_text_is_read_by_block_type_after_thinking():
+    backend, _ = _backend([_thinking(), _text("[]")])
+    assert _call(backend) == "[]"
+
+
+class _RecordingLog:
+    def __init__(self) -> None:
+        self.warnings: list[tuple[str, dict]] = []
+
+    def warning(self, event: str, **kw) -> None:
+        self.warnings.append((event, kw))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
+def test_response_without_text_is_logged_with_stop_reason(stop_reason, monkeypatch):
+    recorder = _RecordingLog()
+    monkeypatch.setattr(anthropic_api, "log", recorder)
+    backend, _ = _backend([_thinking()], stop_reason=stop_reason)
+    assert _call(backend) == ""
+    assert recorder.warnings
+    assert recorder.warnings[0][1]["stop_reason"] == stop_reason
+
+
+@pytest.mark.unit
+def test_default_models_are_current(monkeypatch):
+    for var in ("SP_LEADER_MODEL", "SP_SPECIALIST_MODEL", "SP_FORMATTER_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    settings = Settings(_env_file=None)
+    yaml_models = yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / "config" / "default.yaml").read_text(
+            encoding="utf-8"
+        )
+    )["models"]
+    for field, model in CURRENT_MODELS.items():
+        assert getattr(settings, field) == model
+        assert yaml_models[field] == model
+
+
+@pytest.mark.unit
+def test_current_model_ids_map_to_claude_code_aliases():
+    assert map_model_alias("claude-opus-5-6") == "opus"
+    assert map_model_alias("claude-sonnet-5-6") == "sonnet"
+    assert map_model_alias("claude-haiku-5-5") == "haiku"

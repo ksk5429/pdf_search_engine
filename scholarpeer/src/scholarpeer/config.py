@@ -50,6 +50,10 @@ class Settings(BaseSettings):
         default="",
         validation_alias="POLITE_EMAIL",
     )
+    openalex_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias="OPENALEX_API_KEY",
+    )
 
     # Corpus paths
     corpus_dir: Path = Field(default=Path("F:/TREE_OF_THOUGHT/PHD/papers/literature_review"))
@@ -69,9 +73,9 @@ class Settings(BaseSettings):
     colpali_model: str = Field(default="vidore/colqwen2.5-v0.2")
     device: Literal["cuda", "cpu", "mps"] = Field(default="cuda")
 
-    leader_model: str = Field(default="claude-opus-4-7")
-    specialist_model: str = Field(default="claude-sonnet-4-6")
-    formatter_model: str = Field(default="claude-haiku-4-5")
+    leader_model: str = Field(default="claude-opus-5-6")
+    specialist_model: str = Field(default="claude-sonnet-5-6")
+    formatter_model: str = Field(default="claude-haiku-5-5")
 
     # Collection names (must start with sp_)
     collection_dense: str = Field(default="sp_dense")
@@ -168,8 +172,6 @@ class Settings(BaseSettings):
                     "ANTHROPIC_API_KEY not set. Add a real key to scholarpeer/.env "
                     "or switch to SP_LLM_BACKEND=claude_code."
                 )
-        if not self.polite_email:
-            raise RuntimeError("POLITE_EMAIL not set (export or .env).")
 
 
 @lru_cache(maxsize=1)

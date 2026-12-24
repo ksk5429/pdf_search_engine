@@ -9,6 +9,12 @@ from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
 
+# Current Claude models think adaptively and the thinking counts toward
+# ``max_tokens``; a small limit can stop the reply before any text. Caller limits
+# are raised to at least this floor (billing counts only the tokens used).
+# 16k stays below the SDK's non-streaming cap.
+_MIN_MAX_TOKENS = 16_000
+
 
 class AnthropicBackend:
     name = "anthropic"
@@ -29,10 +35,15 @@ class AnthropicBackend:
         model: str,
         max_tokens: int,
     ) -> str:
+        # No temperature/top_p/top_k and no assistant prefill: current models reject them.
         resp = self._client.messages.create(
             model=model,
-            max_tokens=max_tokens,
+            max_tokens=max(max_tokens, _MIN_MAX_TOKENS),
             system=system,
             messages=[{"role": "user", "content": user}],
         )
-        return "".join(b.text for b in resp.content if b.type == "text")
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        if not text:
+            # Same contract as the Claude Code backend: callers treat "" as no output.
+            log.warning("anthropic.empty_response", model=model, stop_reason=resp.stop_reason)
+        return text

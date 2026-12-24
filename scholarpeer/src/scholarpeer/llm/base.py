@@ -36,7 +36,7 @@ class LLMBackend(Protocol):
 
 # ── model alias translation ─────────────────────────────────────────────────
 
-# Our settings use full model IDs (e.g. ``claude-sonnet-4-6``). The Claude Code
+# Our settings use full model IDs (e.g. ``claude-sonnet-5-6``). The Claude Code
 # SDK uses short aliases (``opus``, ``sonnet``, ``haiku``). Map between them so
 # callers can share the same config fields regardless of backend.
 _ALIAS_TO_SHORT = {

@@ -41,7 +41,7 @@ class OpenAlexClient:
     def __init__(self) -> None:
         settings = get_settings()
         self._base = settings.openalex_base.rstrip("/")
-        self._email = settings.polite_email
+        self._api_key = settings.openalex_api_key.get_secret_value()
 
     @retry(
         stop=stop_after_attempt(3),
@@ -61,16 +61,19 @@ class OpenAlexClient:
             "per_page": min(limit, 50),
             "select": "id,doi,title,abstract_inverted_index,publication_year,authorships,"
             "cited_by_count,primary_location",
-            "mailto": self._email or "scholarpeer@example.com",
             "sort": "cited_by_count:desc",
         }
         filters = [f"from_publication_date:{min_year}-01-01"]
         if oa_only:
             filters.append("has_oa_accepted_or_published_version:true")
         params["filter"] = ",".join(filters)
+        # OpenAlex replaced the mailto polite pool with API keys (2026). Without a
+        # key, all callers on one network share a small free daily budget.
+        # The key goes in a header, not the URL, so httpx's request log never shows it.
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
 
         with httpx.Client(timeout=30.0) as client:
-            r = client.get(f"{self._base}/works", params=params)
+            r = client.get(f"{self._base}/works", params=params, headers=headers)
         r.raise_for_status()
         results = []
         for work in r.json().get("results", []):
