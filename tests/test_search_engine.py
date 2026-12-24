@@ -416,6 +416,22 @@ def test_direct_pdf_link_comes_first():
     assert [p["pdf_url"] for p in found] == ["https://repository.example/1.pdf", "https://journal.example/2"]
 
 
+def test_unpaywall_is_asked_for_relevant_papers_only():
+    """A title that is left out later costs no request."""
+    class Search:
+        def search(self, *_, **__):
+            return [{"title": title, "doi": doi, "pdf_url": None}
+                    for title, doi in (("Cooking with herbs", "10.1/a"), ("Scour near piles", "10.1/b"))]
+
+    unpaywall = mock.Mock()
+    unpaywall.get_pdf_url.return_value = "https://repository.example/1.pdf"
+    with mock.patch.object(pdf_search_engine, "REQUEST_DELAY", 0):
+        found = pdf_search_engine.search_topic(
+            {"name": "t", "queries": ["q"]}, (Search(), Search(), unpaywall, Search()), set())
+    assert unpaywall.get_pdf_url.call_args_list == [mock.call("10.1/b")]
+    assert [p["pdf_url"] for p in found] == [None, "https://repository.example/1.pdf"]
+
+
 def test_converted_papers_are_known():
     """Without known_papers.json, papers in the Markdown folder should count as known."""
     with fake_web(None) as (folder, _):
@@ -509,6 +525,7 @@ def run_all():
         test_requests_carry_year_limit_and_key,
         test_rate_limit,
         test_direct_pdf_link_comes_first,
+        test_unpaywall_is_asked_for_relevant_papers_only,
         test_converted_papers_are_known,
         test_pdf_to_md_name_never_keeps_the_pdf_name,
         test_find_existing_md,

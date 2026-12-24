@@ -521,8 +521,9 @@ def search_topic(topic, clients, known_set, max_results=MAX_RESULTS_PER_QUERY):
             else:
                 all_papers[key] = paper
 
-    # For papers without PDF URLs, try Unpaywall
-    no_pdf = [p for p in all_papers.values() if not p["pdf_url"] and p["doi"]]
+    # For papers without PDF URLs, try Unpaywall (the others would be left out later anyway)
+    no_pdf = [p for p in all_papers.values()
+              if not p["pdf_url"] and p["doi"] and is_relevant(p["title"])]
     log.info(f"  Trying Unpaywall for {len(no_pdf)} papers without PDF links...")
     for paper in no_pdf:
         url = unpaywall.get_pdf_url(paper["doi"])
