@@ -16,7 +16,7 @@ import json
 from dataclasses import dataclass
 
 from scholarpeer.config import get_settings
-from scholarpeer.llm import LLMBackend, LLMError, get_backend
+from scholarpeer.llm import LLMBackend, get_backend
 from scholarpeer.logging import get_logger
 from scholarpeer.retrieve.hybrid import HybridRetriever
 from scholarpeer.schemas.retrieval import RetrievalLog, RetrievalQuery
@@ -57,17 +57,16 @@ class SelfFeedbackLoop:
         """Run up to ``self._rounds`` feedback rounds. Mutates ``retrieval_log`` in place."""
         rounds: list[FeedbackRound] = []
         for i in range(self._rounds):
+            before = len(retrieval_log.hits)
             try:
                 queries = self._critique(review)
-            except LLMError as exc:
-                # The finished comments are worth more than another round
+                for q in queries:
+                    self._retriever.search(RetrievalQuery(query=q, top_k=5), log_to=retrieval_log)
+            except Exception as exc:  # noqa: BLE001 — the comments are worth more than a round
                 log.error("self_feedback.failed", round=i, error=str(exc))
                 break
             if not queries:
                 break
-            before = len(retrieval_log.hits)
-            for q in queries:
-                self._retriever.search(RetrievalQuery(query=q, top_k=5), log_to=retrieval_log)
             rounds.append(
                 FeedbackRound(
                     round_idx=i,

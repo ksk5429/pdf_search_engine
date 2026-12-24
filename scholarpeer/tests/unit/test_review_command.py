@@ -14,6 +14,7 @@ from scholarpeer.schemas.paper import Paper
 from scholarpeer.schemas.retrieval import Chunk, RetrievalHit
 
 KNOWN = Paper.make_id(title="A paper of the corpus")
+LOST = "a query that ends the connection"
 
 
 class FakeRetriever:
@@ -24,6 +25,8 @@ class FakeRetriever:
     def search(self, query, *, log_to=None, rerank=True):
         if self.empty:
             return []
+        if query.query == LOST:
+            raise ConnectionError("the database is gone")
         chunk = Chunk(
             chunk_id="abc123def456",
             paper_id=KNOWN,
@@ -130,6 +133,25 @@ def test_ingest_names_a_missing_folder(backend, tmp_path):
     result = CliRunner().invoke(app, ["ingest", "--md-dir", str(tmp_path / "markdwon")])
     assert result.exit_code == 2
     assert "does not exist" in result.output
+
+
+@pytest.mark.unit
+def test_a_citation_in_brackets_is_shown_as_it_is(backend, tmp_path):
+    comment = {"severity": "minor", "comment": "The reference is unclear."}
+    backend.novelty = json.dumps([comment | {"evidence_citations": ["[/smith 2020]"]}])
+    result, output = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    assert "WARNING: 1 ungrounded citations: [/smith 2020]" in output
+    assert (tmp_path / "out.md").exists()
+
+
+@pytest.mark.unit
+def test_a_lost_database_does_not_cost_the_finished_comments(backend, tmp_path):
+    backend.critic = json.dumps([LOST])
+    result, _ = run_review(tmp_path)
+    assert result.exit_code == 0, result.exception
+    review = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert len(review["comments"]) == 5
 
 
 @pytest.mark.unit

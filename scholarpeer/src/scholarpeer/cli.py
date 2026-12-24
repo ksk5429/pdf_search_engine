@@ -205,7 +205,7 @@ def review(
         if not report.grounded:
             console.print(
                 f"[red]WARNING[/red]: {len(report.invalid_citations)} ungrounded citations: "
-                + ", ".join(report.invalid_citations)
+                + escape(", ".join(report.invalid_citations))
             )
     output.write_text(md, encoding="utf-8")
     console.print(f"[green]Review written to[/green] {output}")
