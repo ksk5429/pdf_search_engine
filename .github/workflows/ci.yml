@@ -9,16 +9,39 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
-        run: pip install requests
-      - name: Verify imports
-        run: |
-          python -c "from pdf_search_engine import OpenAlexClient, SemanticScholarClient, title_hash, sanitize_filename; print('All imports OK')"
-          python -c "from pdf_search_engine import is_relevant; assert is_relevant('scour offshore wind turbine'); assert not is_relevant('quantum computing'); print('Relevance filter OK')"
+        run: pip install requests pymupdf4llm pytest
+      - name: Run tests
+        run: python -m pytest -q tests
+
+  scholarpeer-unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    defaults:
+      run:
+        working-directory: scholarpeer
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install light dependencies (no torch, no GPU stack)
+        run: >
+          pip install pydantic pydantic-settings typer rich "httpx[http2]" tenacity
+          python-dotenv pyyaml structlog requests lxml tiktoken rank-bm25 nltk regex
+          networkx qdrant-client anthropic pytest pytest-asyncio
+      - name: Run unit tests
+        run: python -m pytest -q tests/unit
