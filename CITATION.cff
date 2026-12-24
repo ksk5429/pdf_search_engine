@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "PDF Search Engine and ScholarPeer"
+type: software
+authors:
+  - family-names: "Kim"
+    given-names: "Kyeong Sun"
+license: Apache-2.0
+repository-code: "https://github.com/ksk5429/pdf_search_engine"
