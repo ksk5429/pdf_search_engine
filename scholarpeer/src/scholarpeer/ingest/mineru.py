@@ -79,8 +79,10 @@ class MinerUParser:
     def _parse_mineru(self, pdf_path: Path) -> MinerUResult:
         """Call MinerU CLI and parse its output directory."""
         work_dir = self._out / (pdf_path.stem.strip(". ") or "paper")
-        # Files of an earlier PDF with the same name must not pass for the text of this one
-        shutil.rmtree(work_dir, ignore_errors=True)
+        # Files of an earlier PDF with the same name must not pass for the text of this one,
+        # so it is an error if they cannot be deleted
+        if work_dir.exists():
+            shutil.rmtree(work_dir)
         work_dir.mkdir(parents=True, exist_ok=True)
 
         cmd = [

@@ -63,3 +63,18 @@ def test_text_of_another_pdf_with_the_same_name_is_not_used(parser, monkeypatch)
     assert parser.parse(Path("a/manuscript.pdf")).backend == "mineru"
     magic_pdf(monkeypatch, writes_files=False)
     assert parser.parse(Path("b/manuscript.pdf")) is FALLBACK
+
+
+@pytest.mark.unit
+def test_old_files_that_cannot_be_deleted_are_an_error(parser, monkeypatch):
+    magic_pdf(monkeypatch, writes_files=True)
+    assert parser.parse(Path("a/manuscript.pdf")).backend == "mineru"
+
+    def held_by_another_program(path, ignore_errors=False):
+        if not ignore_errors:
+            raise PermissionError(path)
+
+    monkeypatch.setattr(mineru.shutil, "rmtree", held_by_another_program)
+    magic_pdf(monkeypatch, writes_files=False)
+    with pytest.raises(PermissionError):
+        parser.parse(Path("b/manuscript.pdf"))
