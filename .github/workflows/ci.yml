@@ -5,20 +5,23 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: pip install requests pymupdf4llm pytest
+      - name: Install the package with the converter
+        run: pip install ".[convert]" pytest
       - name: Run tests
         run: python -m pytest -q tests
 
@@ -41,7 +44,7 @@ jobs:
       - name: Install light dependencies (no torch, no GPU stack)
         run: >
           pip install pydantic pydantic-settings typer rich "httpx[http2]" tenacity
-          python-dotenv pyyaml structlog requests lxml tiktoken rank-bm25 nltk regex
-          networkx qdrant-client anthropic pytest pytest-asyncio
+          pyyaml structlog lxml tiktoken networkx qdrant-client anthropic
+          "pymupdf4llm!=2.0" pillow pytest pytest-asyncio
       - name: Run unit tests
         run: python -m pytest -q tests/unit

@@ -33,7 +33,7 @@ file arrived. The next run builds the list again from the Markdown folder and th
 - OpenAlex: the email `mailto` pool is gone; an optional `OPENALEX_API_KEY` is sent as a bearer token.
 - scholarpeer: current Claude models (Opus 5.6, Sonnet 5.6, Haiku 5.5); the API backend leaves room for adaptive thinking in `max_tokens` and logs empty replies with their stop reason.
 - scholarpeer: ColPali loads in bfloat16 (float32 without CUDA bf16) and sanitises NaN pages; GROBID container starts on cgroup v2 and its health check no longer needs curl.
-- CI runs both test suites on Python 3.11 to 3.14 with current action versions.
+- CI runs both test suites on Python 3.11 to 3.14, the search and the converter also on 3.10, with current action versions.
 
 ## 2026.04.1 (2026-04-17)
 
