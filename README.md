@@ -1,5 +1,7 @@
 # PDF Search Engine + ScholarPeer
 
+> **Status, 25 December 2026:** paused since April 2026; no new features since then. The test suites pass today (20 tests for the search engine, 33 ScholarPeer unit tests without torch or GPU) and a live OpenAlex search plus PDF download worked without a key; Semantic Scholar without a key answered only with rate-limit errors (HTTP 429). The ScholarPeer pipeline (GROBID, Qdrant, MinerU, ColPali, Claude agents) was not run again. Checked by an AI agent on Windows with Python 3.11, 3.12, 3.13 and 3.14; not checked by a person.
+
 This repository ships two complementary tools:
 
 1. **`pdf_search_engine.py` + `convert_to_markdown.py`** — multi-source academic PDF discovery + Markdown conversion (the original tool, see below).
@@ -15,7 +17,8 @@ ScholarPeer ingest -> Qdrant index -> Claude Agent SDK review
 ```
 
 Validated end-to-end on April 19, 2026: 1,947 papers ingested, 135,754 chunks indexed in
-local Qdrant, hybrid dense (BGE-M3) + BM25 retrieval working. See [`scholarpeer/README.md`](scholarpeer/README.md) for setup and `scholarpeer/CHANGELOG.md` for feature list.
+local Qdrant, hybrid dense (BGE-M3) + BM25 retrieval working. These are the author's
+measurements of April 2026 on the author's own corpus; they were not repeated. See [`scholarpeer/README.md`](scholarpeer/README.md) for setup and `scholarpeer/CHANGELOG.md` for feature list.
 
 ---
 
@@ -54,8 +57,12 @@ Research Topics (10 configurable)
 ```bash
 pip install requests
 
-# Set your email (required by APIs for polite access)
+# Set your email (required by Unpaywall and the CrossRef polite pool)
 export POLITE_EMAIL=your@email.com
+
+# Optional, free: an OpenAlex API key (https://openalex.org/settings/api)
+# raises the daily OpenAlex budget from $0.10 shared per network to $1 per key
+export OPENALEX_API_KEY=your_key
 
 # Full search (all 10 topics)
 python pdf_search_engine.py
@@ -115,18 +122,21 @@ Ships with 10 pre-configured topics (edit `RESEARCH_TOPICS` in source):
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `POLITE_EMAIL` | (required) | Your email for API polite pools |
+| `POLITE_EMAIL` | (required) | Your email for Unpaywall and the CrossRef polite pool |
+| `OPENALEX_API_KEY` | (none) | Optional free OpenAlex key, sent as a bearer token |
 | `PDF_DOWNLOAD_DIR` | `./downloads` | Where PDFs are saved |
 | `PDF_OUTPUT_DIR` | `./markdown` | Where markdown files are saved |
 
 ## API Rate Limits
 
+Checked against each service's documentation on 25 December 2026; services change these terms often.
+
 | API | Rate Limit | Handling |
 |-----|-----------|----------|
-| OpenAlex | Polite pool (unlimited with email) | 1s delay |
-| Semantic Scholar | ~100/5min | Exponential backoff (10s/20s/40s) |
-| CrossRef | Polite pool (unlimited with email) | 1s delay |
-| Unpaywall | 100K/day (with email) | 0.5s delay |
+| OpenAlex | No email pool any more. Without a key: one free budget of $0.10/day shared by everyone on your network (a search costs $0.001, so about 100 searches) and 10 requests/s. Free key: $1/day and 30 requests/s | 1s delay; key via `OPENALEX_API_KEY` |
+| Semantic Scholar | Without a key: one pool of 1,000 requests/s shared by all unauthenticated users, so 429 errors are common. A free key starts at 1 request/s (not supported by this script) | Exponential backoff (10s/20s/40s); `--no-s2` to skip |
+| CrossRef | Polite pool (email in `mailto`): 3 requests/s for searches, 3 concurrent; without email: 1 request/s, 1 concurrent | 1s delay |
+| Unpaywall | Email required in every call (calls without one are rejected); 100K/day as commonly reported | 0.5s delay |
 
 ## Architecture
 

@@ -2,7 +2,7 @@
 
 > Citation-grounded AI co-reviewer. MARG-style multi-agent RAG over a locally-parsed scientific corpus.
 
-Builds on the blueprint in [`../pdf_search_engine/A blueprint for an AI co-reviewer.md`](../pdf_search_engine/A%20blueprint%20for%20an%20AI%20co-reviewer.md).
+Builds on the blueprint in [`../A blueprint for an AI co-reviewer.md`](../A%20blueprint%20for%20an%20AI%20co-reviewer.md).
 
 ## What it does
 
@@ -52,14 +52,15 @@ magic-pdf --install-models
 
 ```bash
 cp .env.example .env
-# edit .env: ANTHROPIC_API_KEY, POLITE_EMAIL, SP_CORPUS_DIR, SP_PDF_DIR
+# edit .env: SP_CORPUS_DIR, SP_PDF_DIR; optional OPENALEX_API_KEY;
+# ANTHROPIC_API_KEY only with SP_LLM_BACKEND=anthropic
 ```
 
 ### 4. Run
 
 ```bash
 # Ingest existing PDF corpus (one-time)
-scholarpeer ingest --pdf-dir "F:/TREE_OF_THOUGHT/PHD/papers/new_pdf" \
+scholarpeer ingest --pdf-dir "path/to/pdfs" \
                    --out-dir data/corpus
 
 # Build indices (one-time per corpus)
@@ -82,6 +83,9 @@ scholarpeer review "path/to/target.pdf" --output review.md
 | P4 | Visual retrieval (ColPali) | working (requires GPU + byaldi) |
 | P5 | LightRAG graph + OpenScholar self-feedback | working (optional layer) |
 
+These states are from April 2026. On 25 December 2026 only the unit tests were run again
+(33 pass without torch or GPU); the services, the GPU layers and the agents were not.
+
 ## Benchmarks targeted
 
 - **ScholarQABench** — literature synthesis correctness & citation accuracy.
@@ -92,8 +96,10 @@ scholarpeer review "path/to/target.pdf" --output review.md
 
 | Env var | Default | Meaning |
 |---------|---------|---------|
-| `ANTHROPIC_API_KEY` | (required) | For Claude Agent SDK |
-| `POLITE_EMAIL` | (required) | For OpenAlex / Unpaywall / CrossRef polite pool |
+| `SP_LLM_BACKEND` | `claude_code` | `claude_code` (local `claude` CLI login, no API key) or `anthropic` (paid API) |
+| `ANTHROPIC_API_KEY` | (none) | Required only with `SP_LLM_BACKEND=anthropic` |
+| `OPENALEX_API_KEY` | (none) | Optional free OpenAlex key; without it OpenAlex allows $0.10/day shared per network |
+| `POLITE_EMAIL` | (none) | Not used since OpenAlex dropped its email pool (2026) |
 | `SP_CORPUS_DIR` | `F:/TREE_OF_THOUGHT/PHD/papers/literature_review` | Parsed Markdown corpus |
 | `SP_PDF_DIR` | `F:/TREE_OF_THOUGHT/PHD/papers/new_pdf` | Source PDFs |
 | `SP_QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint |

@@ -69,9 +69,9 @@ documented in the blueprint would creep back in.
 
 | Role | Default model | Rationale |
 |------|---------------|-----------|
-| Leader / planner | `claude-opus-4-7` | Long-horizon review strategy |
-| Specialists | `claude-sonnet-4-6` | Fast per-section analysis |
-| Formatter / graph extractor | `claude-haiku-4-5` | Cheap polish + triple extraction |
+| Leader / planner | `claude-opus-5-6` | Long-horizon review strategy |
+| Specialists | `claude-sonnet-5-6` | Fast per-section analysis |
+| Formatter / graph extractor | `claude-haiku-5-5` | Cheap polish + triple extraction |
 
 Override via `SP_LEADER_MODEL`, `SP_SPECIALIST_MODEL`, `SP_FORMATTER_MODEL`.
 

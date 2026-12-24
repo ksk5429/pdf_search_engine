@@ -10,7 +10,7 @@
 ## Setup
 
 ```bash
-cd F:/TREE_OF_THOUGHT/scholarpeer
+cd scholarpeer
 python -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[mineru,colpali,lightrag,dev]"

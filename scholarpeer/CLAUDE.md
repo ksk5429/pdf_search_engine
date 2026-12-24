@@ -41,9 +41,9 @@ PDF -> GROBID + MinerU -> Qdrant (dense+BM25+ColPali) + LightRAG -> Agent SDK ->
 
 | Role | Model | Why |
 |------|-------|-----|
-| Leader / planner | `claude-opus-4-7` | Deeper reasoning on review strategy |
-| Specialist agents | `claude-sonnet-4-6` | Cheap + fast for section-level analysis |
-| Formatting / refinement | `claude-haiku-4-5` | Cost-efficient final pass |
+| Leader / planner | `claude-opus-5-6` | Deeper reasoning on review strategy |
+| Specialist agents | `claude-sonnet-5-6` | Cheap + fast for section-level analysis |
+| Formatting / refinement | `claude-haiku-5-5` | Cost-efficient final pass |
 
 Use `model="inherit"` only for utility subagents with no routing preference.
 

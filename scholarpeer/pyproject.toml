@@ -81,8 +81,8 @@ dev = [
 scholarpeer = "scholarpeer.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/ksk5429/scholarpeer"
-Issues = "https://github.com/ksk5429/scholarpeer/issues"
+Homepage = "https://github.com/ksk5429/pdf_search_engine/tree/main/scholarpeer"
+Issues = "https://github.com/ksk5429/pdf_search_engine/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scholarpeer"]
