@@ -219,11 +219,15 @@ def graph_build(
     corpus: Path = typer.Option(None, "--corpus"),
     max_chunks_per_paper: int = typer.Option(20, "--max-chunks"),
 ) -> None:
-    """Extract entity-relation triples and persist the LightRAG graph."""
+    """Extract entity-relation triples and persist the LightRAG graph.
+
+    Chunks that are in the graph already are skipped, so a stopped run can be continued.
+    """
     from scholarpeer.graph.extract import EntityRelationExtractor
     from scholarpeer.graph.store import GraphStore
     from scholarpeer.index.chunker import SectionChunker
     from scholarpeer.index.indexer import load_papers_from_corpus
+    from scholarpeer.llm import LLMError
 
     settings = get_settings()
     corpus = corpus or settings.parsed_corpus_dir
@@ -232,12 +236,19 @@ def graph_build(
     chunker = SectionChunker()
     extractor = EntityRelationExtractor()
 
+    done = {edge["chunk_id"] for _, _, edge in store.graph.edges(data=True)}
     total = 0
-    for paper in papers:
-        for chunk in chunker.chunk_paper(paper)[:max_chunks_per_paper]:
-            triples = extractor.extract(chunk)
-            total += store.add_triples(triples)
-    store.save()
+    try:
+        for paper in papers:
+            for chunk in chunker.chunk_paper(paper)[:max_chunks_per_paper]:
+                if chunk.chunk_id not in done:
+                    total += store.add_triples(extractor.extract(chunk))
+    except LLMError as exc:
+        console.print(f"[red]Stopped[/red]: {escape(str(exc))}")
+        console.print(f"{total} new edges are saved. Run the command again to go on.")
+        raise typer.Exit(1) from exc
+    finally:
+        store.save()
     console.print(f"[green]Graph saved[/green] with {total} new edges.")
 
 
