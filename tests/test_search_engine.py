@@ -97,6 +97,18 @@ def test_sanitize_filename_strips_illegal_chars():
     assert '>' not in result
 
 
+def test_sanitize_filename_cleans_the_author():
+    """The author comes from a search service, too, and must not lead to another folder."""
+    for name, expected in {
+        "Ann O/Neil": "ONeil",
+        "x/../../../elsewhere/evil": "x......elsewhereevil",
+        "Wh?t": "Wht",
+        " ": "Unknown",
+        "??": "Unknown",
+    }.items():
+        assert sanitize_filename("Test title", "", 2024, [name]) == f"(2024 {expected}) Test title.pdf"
+
+
 def test_is_relevant_positive():
     """Should match domain keywords in title."""
     assert is_relevant("Scour effects on offshore wind turbine foundation")
@@ -476,6 +488,7 @@ def run_all():
         test_sanitize_filename_no_year,
         test_sanitize_filename_no_authors,
         test_sanitize_filename_strips_illegal_chars,
+        test_sanitize_filename_cleans_the_author,
         test_is_relevant_positive,
         test_is_relevant_negative,
         test_domain_keywords_count,
