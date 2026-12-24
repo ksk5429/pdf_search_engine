@@ -1,4 +1,4 @@
-"""Centralized configuration loaded from env vars, .env, and config/default.yaml.
+"""Centralized configuration loaded from env vars and .env.
 
 Single source of truth for paths, service URLs, model IDs, and retrieval tuning.
 Never read ``os.environ`` outside this module — import :func:`get_settings` instead.

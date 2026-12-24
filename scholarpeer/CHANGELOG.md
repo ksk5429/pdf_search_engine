@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+The current Claude models, the room for thinking in `max_tokens`, the OpenAlex key, ColPali in bfloat16 and the
+GROBID container that starts again are listed in the [changelog of the repository](../CHANGELOG.md).
+
+### Added
+- 25 December 2026: 29 unit tests, 52 in all. They need no service, key or model
+- 19 April 2026: model calls go through `scholarpeer.llm`. `SP_LLM_BACKEND` chooses the login of Claude Code
+  (`claude_code`, the default) or the paid API (`anthropic`)
+- 19 April 2026: `scripts/build_visual_index.py` for long runs. It skips papers that are already indexed
+
+### Changed
+- `scholarpeer review` ends with exit code 1 and writes no review when no specialist answered or the formatter
+  failed. Before, it recommended "accept" when every specialist had failed
+- The comments are saved as JSON before the formatter runs, and the summary names specialists without comments
+- `claude-agent-sdk` 0.1.18 and `FlagEmbedding` 1.3.2 or later are required
+- Page images are made with PyMuPDF, so poppler is not needed (19 April 2026)
+
+### Fixed
+- The citation check compared with an empty list, so every review ended with a warning. It now reads the passages
+  of the review, checks the finished text, too, and names the citations it did not find
+- A refused or cut answer of a model counts as no answer, so it no longer looks like a complete review
+- A failed run of Claude Code ("limit reached") is an error. Its message was taken as the answer
+- The Claude Code backend switches the tools of Claude Code off
+- `SP_LLM_BACKEND` is read from `.env`, not only from the environment
+- MinerU: the output of `magic-pdf` 1.x is read, and `pymupdf4llm` takes over when it cannot parse a PDF
+- PDFs are parsed one at a time, because PyMuPDF does not support threads
+- `scholarpeer index-visual` counts pages and shows errors. It stopped after the first PDF
+- `scholarpeer status` knows the index in a folder (`SP_QDRANT_URL=file://<folder>`)
+- `SP_DEVICE` reaches the reranker
+- `pyproject.toml` names the packages that the code imports
+- The documents describe what a review uses today, and how to get the weights of MinerU 1.x
+
 ## 0.1.0 — 2026-04-19
 
 Initial scaffold following the blueprint

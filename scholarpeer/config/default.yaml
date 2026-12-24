@@ -1,5 +1,5 @@
-# ScholarPeer default configuration.
-# Values here are overridden by environment variables with the SP_ prefix.
+# ScholarPeer default configuration, for reference only: the program does not read this file.
+# The defaults are in src/scholarpeer/config.py. Change them with environment variables or .env.
 
 corpus:
   corpus_dir: F:/TREE_OF_THOUGHT/PHD/papers/literature_review
