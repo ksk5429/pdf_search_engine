@@ -23,10 +23,14 @@ services:
     ports:
       - "8070:8070"
     environment:
-      JAVA_OPTS: "-Xmx4g"
+      # -XX:-UseContainerSupport works around a JVM/cgroup-v2 NPE in this image on
+      # modern Docker Desktop/WSL2 (CgroupV2Subsystem ... anyController is null).
+      JAVA_OPTS: "-Xmx4g -XX:-UseContainerSupport"
+      JAVA_TOOL_OPTIONS: "-XX:-UseContainerSupport"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8070/api/isalive"]
+      # curl is NOT in this image (healthcheck failed 5,875x on the old PC) - use bash /dev/tcp
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8070"]
       interval: 15s
       timeout: 5s
       retries: 6

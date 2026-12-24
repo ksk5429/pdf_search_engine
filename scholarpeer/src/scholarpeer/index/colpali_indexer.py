@@ -57,11 +57,17 @@ class ColPaliIndexer:
         if self._model is not None:
             return
         from colpali_engine.models import ColQwen2_5, ColQwen2_5_Processor
+        import torch
 
-        log.info("colpali.load", model=self._model_name, device=self._device)
+        # bfloat16 has the same exponent range as float32, avoiding the fp16
+        # NaN/Inf pathology that showed up on ~90% of the overnight corpus.
+        # is_available() first: in torch 2.3 and 2.4 is_bf16_supported() raises without CUDA.
+        bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+        dtype = torch.bfloat16 if bf16 else torch.float32
+        log.info("colpali.load", model=self._model_name, device=self._device, dtype=str(dtype))
         self._model = ColQwen2_5.from_pretrained(
             self._model_name,
-            torch_dtype="float16",
+            torch_dtype=dtype,
             device_map=self._device,
         ).eval()
         self._processor = ColQwen2_5_Processor.from_pretrained(self._model_name)
@@ -162,21 +168,32 @@ class ColPaliIndexer:
     def _encode_and_build_points(
         self, imgs: list, paper_id: str, pdf_path: Path, offset: int
     ) -> list:
-        from qdrant_client.http import models as qm
+        import numpy as np
         import torch
+        from qdrant_client.http import models as qm
 
         batch = self._processor.process_images(imgs).to(self._model.device)  # type: ignore[union-attr]
         with torch.no_grad():
             embeds = self._model(**batch)  # (B, P, D)
-        multivecs = embeds.to(dtype=torch.float32).cpu().numpy().tolist()
+        np_embeds = embeds.to(dtype=torch.float32).cpu().numpy()
         points: list = []
-        for local_idx, pv in enumerate(multivecs):
+        for local_idx in range(np_embeds.shape[0]):
+            pv = np_embeds[local_idx]
+            if not np.isfinite(pv).all():
+                # Sanitize to keep the run moving instead of failing the upsert.
+                pv = np.nan_to_num(pv, nan=0.0, posinf=1.0, neginf=-1.0)
+                log.warning(
+                    "colpali.nan_page",
+                    paper_id=paper_id,
+                    pdf=pdf_path.name,
+                    page=offset + local_idx + 1,
+                )
             page_idx = offset + local_idx
             pid = short_hash(f"{paper_id}::page::{page_idx}")
             points.append(
                 qm.PointStruct(
                     id=_uuid_from_str(pid),
-                    vector={"colpali": pv},
+                    vector={"colpali": pv.tolist()},
                     payload={
                         "paper_id": paper_id,
                         "page": page_idx + 1,
@@ -184,7 +201,7 @@ class ColPaliIndexer:
                     },
                 )
             )
-        del embeds, batch
+        del embeds, batch, np_embeds
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         return points
