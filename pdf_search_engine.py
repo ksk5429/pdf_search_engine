@@ -430,7 +430,7 @@ def download_pdf(url, filepath, timeout=60):
     ``filepath`` only appears when the whole file has arrived and is a PDF, because
     the next run takes every file in the folder as a paper that is already there.
     """
-    part = filepath.with_name("download.part")
+    part = filepath.with_name(f"download.{os.getpid()}.part")  # one name for each run
     try:
         headers = {
             "User-Agent": f"Mozilla/5.0 (academic-research; mailto:{EMAIL})" if EMAIL else "Mozilla/5.0",
@@ -459,13 +459,22 @@ def download_pdf(url, filepath, timeout=60):
         with open(part, "rb") as f:
             if not f.read(5).startswith(b"%PDF"):
                 return False
-        part.replace(filepath)
-        return True
+        for _ in range(20):
+            try:
+                part.replace(filepath)
+                return True
+            except PermissionError:  # a virus scanner or a sync program reads the new file
+                time.sleep(0.25)
+        log.warning(f"Not saved, another program holds the file: {filepath.name}")
+        return False
     except Exception as e:
         log.debug(f"Download failed {url}: {e}")
         return False
     finally:
-        part.unlink(missing_ok=True)
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass  # still held by another program
 
 
 # ── Main Pipeline ──────────────────────────────────────────────────────────

@@ -321,7 +321,28 @@ def test_empty_file_of_an_earlier_version_is_replaced():
         target.touch()
         pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}])
         assert target.read_bytes() == PDF
-        assert not (folder / "download.part").exists()
+        assert not list(folder.glob("*.part"))
+
+
+def test_file_held_by_another_program():
+    """A virus scanner that reads the new file for a moment must cost neither the paper nor the run."""
+    held, real_replace = [], Path.replace
+
+    def replace(self, target):
+        if len(held) < 3:
+            held.append(self.name)
+            raise PermissionError(13, "The file is used by another process")
+        return real_replace(self, target)
+
+    with fake_web(lambda url: Reply(body=PDF, content_type="application/pdf"), [work("scour", 1)]) as (folder, _):
+        (folder / "download.part").write_text("not ours", encoding="utf-8")
+        with mock.patch.object(Path, "replace", replace), \
+                mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "still used")), \
+                mock.patch.object(pdf_search_engine.time, "sleep"):
+            pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}])
+        assert (folder / "(2024 Lee) Scour test 1.pdf").read_bytes() == PDF
+        assert (folder / "download.part").read_text(encoding="utf-8") == "not ours"
+        assert held == [f"download.{os.getpid()}.part"] * 3  # two runs at once use two names
 
 
 def test_state_is_saved_after_each_topic():
@@ -470,6 +491,7 @@ def run_all():
         test_is_relevant_names_and_acronyms,
         test_stopped_download_leaves_no_file,
         test_empty_file_of_an_earlier_version_is_replaced,
+        test_file_held_by_another_program,
         test_state_is_saved_after_each_topic,
         test_requests_carry_year_limit_and_key,
         test_rate_limit,
