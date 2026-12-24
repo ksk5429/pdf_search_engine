@@ -91,7 +91,11 @@ class LeaderAgent:
             comments=comments,
             strengths=[c.comment for c in comments if c.severity.value == "strength"][:5],
             weaknesses=[c.comment for c in comments if c.severity.value in {"critical", "major"}][:10],
-            recommendation=self._recommend(comments),
+            recommendation=(
+                f"none: the review is incomplete, no comments from {', '.join(silent)}"
+                if silent
+                else self._recommend(comments)
+            ),
             overall_confidence=self._mean_confidence(comments),
             session_id=session_id,
             model_routing={

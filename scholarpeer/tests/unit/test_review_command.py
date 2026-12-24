@@ -126,8 +126,11 @@ def test_no_review_when_every_specialist_fails(backend, tmp_path):
 def test_a_review_without_one_specialist_says_so(backend, tmp_path):
     backend.novelty = LLMError("overloaded")
     backend.critic = LLMError("overloaded")
-    result, _ = run_review(tmp_path)
+    result, output = run_review(tmp_path)
     assert result.exit_code == 0, result.exception
     review = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert len(review["comments"]) == 4
     assert review["summary"].endswith("No comments from: novelty.")
+    incomplete = "none: the review is incomplete, no comments from novelty"
+    assert review["recommendation"] == incomplete
+    assert f"WARNING: recommendation {incomplete}" in output

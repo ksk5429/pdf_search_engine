@@ -184,6 +184,8 @@ def review(
         draft = leader.review(paper, retrieval_log)
         # Saved first: it holds the answers of all specialists if the formatter fails
         output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
+        if draft.recommendation.startswith("none"):
+            console.print(f"[red]WARNING[/red]: recommendation {escape(draft.recommendation)}")
         md = ReviewFormatter().format_markdown(draft)
     except LLMError as exc:
         console.print(f"[red]Review failed[/red]: {escape(str(exc))}")

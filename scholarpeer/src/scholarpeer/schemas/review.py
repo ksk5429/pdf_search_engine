@@ -63,7 +63,7 @@ class Review(BaseModel):
 
     recommendation: str = Field(
         default="",
-        description="e.g., 'accept', 'minor revision', 'major revision', 'reject'.",
+        description="'accept', 'minor revision', 'major revision', 'reject', or 'none: <reason>'.",
     )
     overall_confidence: float = Field(ge=0.0, le=1.0, default=0.5)
 
