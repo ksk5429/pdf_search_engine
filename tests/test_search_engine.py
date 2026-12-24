@@ -32,6 +32,7 @@ from pdf_search_engine import (
 )
 from convert_to_markdown import (
     find_existing_md,
+    list_pdfs,
     pdf_to_md_name,
     validate_markdown,
 )
@@ -449,6 +450,15 @@ def test_pdf_to_md_name_never_keeps_the_pdf_name():
     assert pdf_to_md_name("Report.PDF") == "Report.md"
 
 
+def test_list_pdfs_ignores_case():
+    """PAPER.PDF belongs to the folder on Linux, too."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("a.pdf", "b.PDF", "c.md"):
+            (Path(tmp) / name).touch()
+        assert [f.name for f in list_pdfs(Path(tmp))] == ["a.pdf", "b.PDF"]
+        assert list_pdfs(Path(tmp) / "missing") == []
+
+
 def test_find_existing_md():
     """Same paper under another name: yes. Another paper of the same author: no."""
     pdf = "(2020 Zhang) Scour around monopile foundations in sand.pdf"
@@ -528,6 +538,7 @@ def run_all():
         test_unpaywall_is_asked_for_relevant_papers_only,
         test_converted_papers_are_known,
         test_pdf_to_md_name_never_keeps_the_pdf_name,
+        test_list_pdfs_ignores_case,
         test_find_existing_md,
         test_convert_folder,
     ]

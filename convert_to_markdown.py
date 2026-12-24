@@ -49,6 +49,11 @@ log = logging.getLogger(__name__)
 
 # ── Filename Mapping ───────────────────────────────────────────────────────
 
+def list_pdfs(folder):
+    """All PDFs of a folder, also PAPER.PDF where file names are case-sensitive (Linux)."""
+    return sorted(f for f in folder.glob("*") if f.suffix.lower() == ".pdf")
+
+
 def pdf_to_md_name(pdf_name):
     """Convert PDF filename to literature_review markdown filename.
 
@@ -203,7 +208,7 @@ def convert_batch(pdf_dir, output_dir, force=False, dry_run=False, max_workers=4
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Collect PDFs to convert
-    pdfs = sorted(pdf_dir.glob("*.pdf"))
+    pdfs = list_pdfs(pdf_dir)
     if not pdfs:
         log.info("No PDFs found to convert.")
         return []
@@ -348,7 +353,7 @@ if __name__ == "__main__":
         # Re-validate existing markdown files converted from new_pdf
         log.info("Re-validating existing conversions...")
         issues_found = 0
-        for pdf in sorted(pdf_dir.glob("*.pdf")):
+        for pdf in list_pdfs(pdf_dir):
             existing = find_existing_md(pdf.name, output_dir)
             if existing:
                 text = existing.read_text(encoding="utf-8")
