@@ -67,7 +67,8 @@ pip install requests
 export POLITE_EMAIL=your@email.com
 
 # Optional: two API keys. Set them only if you have one: with a wrong key every search
-# of that source fails, without a key it works.
+# of that source fails. OpenAlex works without one; Semantic Scholar then often answers
+# only HTTP 429 (see Status).
 # OpenAlex, free (https://openalex.org/settings/api): raises the daily budget from
 # $0.10 shared per network to $1 per key
 # export OPENALEX_API_KEY=your_key

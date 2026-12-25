@@ -12,8 +12,9 @@ Sources (priority order):
 
 Usage:
   export POLITE_EMAIL=your@email.com   # required by Unpaywall and the CrossRef polite pool
-  export OPENALEX_API_KEY=your_key     # optional, free: raises OpenAlex's daily budget 10x
-  export S2_API_KEY=your_key           # optional: a limit of your own at Semantic Scholar
+  # Two optional keys. Set them only if you have one: with a wrong key every search of that source fails.
+  # export OPENALEX_API_KEY=your_key   # free: raises OpenAlex's daily budget 10x
+  # export S2_API_KEY=your_key         # a limit of your own at Semantic Scholar
 
   python pdf_search_engine.py                  # full search (all topics)
   python pdf_search_engine.py --test           # test mode (2 topics, 2 queries each)
