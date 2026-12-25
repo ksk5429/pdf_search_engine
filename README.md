@@ -66,12 +66,13 @@ pip install requests
 # PowerShell: $env:POLITE_EMAIL = "you@example.com"
 export POLITE_EMAIL=your@email.com
 
-# Optional, free: an OpenAlex API key (https://openalex.org/settings/api)
-# raises the daily OpenAlex budget from $0.10 shared per network to $1 per key
-export OPENALEX_API_KEY=your_key
-
-# Optional: a Semantic Scholar API key (https://www.semanticscholar.org/product/api)
-export S2_API_KEY=your_key
+# Optional: two API keys. Set them only if you have one: with a wrong key every search
+# of that source fails, without a key it works.
+# OpenAlex, free (https://openalex.org/settings/api): raises the daily budget from
+# $0.10 shared per network to $1 per key
+# export OPENALEX_API_KEY=your_key
+# Semantic Scholar (https://www.semanticscholar.org/product/api)
+# export S2_API_KEY=your_key
 
 # Full search (all 10 topics, 50 queries)
 python pdf_search_engine.py
