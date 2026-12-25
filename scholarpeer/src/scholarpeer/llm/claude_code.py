@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import os
 
-from scholarpeer.llm.base import LLMError, map_model_alias
+from scholarpeer.llm.base import CUT_STOP_REASONS, LLMError, map_model_alias
 from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
@@ -55,7 +55,8 @@ class ClaudeCodeBackend:
             system_prompt=system,
             model=map_model_alias(model),
             # Pure generation: no tools, no working directory interaction.
-            allowed_tools=[],
+            # (``allowed_tools=[]`` would only mean that no tool is approved in advance.)
+            tools=[],
             max_turns=1,
             # Don't pick up project-level CLAUDE.md etc. during these inner calls —
             # the inner prompt is the full instruction.
@@ -73,6 +74,10 @@ class ClaudeCodeBackend:
                             parts.append(block.text)
                 elif isinstance(msg, ResultMessage):
                     saw_result = True
+                    if msg.is_error:  # e.g. not logged in; the text is then the error message
+                        raise LLMError(msg.result or msg.subtype)
+                    if msg.stop_reason in CUT_STOP_REASONS:
+                        parts.clear()
         except Exception as exc:  # noqa: BLE001
             raise LLMError(f"Claude Code query failed: {exc}") from exc
 

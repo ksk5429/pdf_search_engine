@@ -1,5 +1,5 @@
-# ScholarPeer default configuration.
-# Values here are overridden by environment variables with the SP_ prefix.
+# ScholarPeer default configuration, for reference only: the program does not read this file.
+# The defaults are in src/scholarpeer/config.py. Change them with environment variables or .env.
 
 corpus:
   corpus_dir: F:/TREE_OF_THOUGHT/PHD/papers/literature_review
@@ -49,9 +49,7 @@ agents:
   self_feedback_rounds: 2
 
 safety:
-  require_grounding: true
-  reject_ungrounded_citations: true
-  max_hallucination_tolerance: 0.0
+  require_grounding: true  # not used yet: an unknown citation key only leads to a warning
 
 logging:
   level: INFO

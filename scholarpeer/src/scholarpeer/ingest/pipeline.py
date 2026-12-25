@@ -106,7 +106,7 @@ class IngestPipeline:
         log.info("ingest.batch.start", count=len(paths), workers=workers)
         results: list[IngestResult] = []
 
-        # MinerU is GPU-bound — keep it sequential. GROBID is IO-bound — parallelize later.
+        # GROBID runs in parallel, ``MinerUParser`` lets one PDF through at a time.
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = []
             for p in paths:
@@ -154,6 +154,11 @@ class IngestPipeline:
             encoding="utf-8",
         )
         return md_path, json_path
+
+
+def list_pdfs(folder: Path) -> list[Path]:
+    """All PDFs in ``folder``. On Linux, ``glob("*.pdf")`` leaves out ``PAPER.PDF``."""
+    return sorted(f for f in folder.glob("*") if f.suffix.lower() == ".pdf")
 
 
 def _title_from_filename(path: Path) -> str:

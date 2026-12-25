@@ -24,6 +24,7 @@ from pathlib import Path
 from scholarpeer.config import get_settings
 from scholarpeer.index.colpali_indexer import ColPaliIndexer, VisualIndexResult
 from scholarpeer.index.indexer import load_papers_from_corpus
+from scholarpeer.ingest.pipeline import list_pdfs
 from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
@@ -60,7 +61,7 @@ def main() -> int:
     lookup = _paper_id_lookup(corpus)
     log.info("visual.corpus_loaded", papers=len(lookup))
 
-    pdfs = sorted(p for p in pdf_dir.glob("*.pdf"))
+    pdfs = list_pdfs(pdf_dir)
     if args.limit:
         pdfs = pdfs[: args.limit]
     log.info("visual.pdfs_found", n=len(pdfs))

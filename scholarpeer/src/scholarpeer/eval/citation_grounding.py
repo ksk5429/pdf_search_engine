@@ -1,7 +1,8 @@
-"""Hard grounding check: every [SOURCE:id] in the review must exist in the RetrievalLog.
+"""Citation check: every [SOURCE:id] in the review must exist in the RetrievalLog.
 
-This is the backstop on top of the agent-level instructions. If this check fails,
-the review is considered contaminated with hallucinations and must be regenerated.
+This is the backstop on top of the agent-level instructions. It sees keys, not
+references in words or as a link. ``scholarpeer review`` names the keys that fail
+and still writes the review: correct it or run the command again.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from scholarpeer.schemas.review import Review
 
 log = get_logger(__name__)
 
-_CITE_PAT = re.compile(r"\[(SP|OA|S2|DOI):([A-Za-z0-9._\-]+)\]")
+# One key, with or without brackets: [SP:0123456789ab], [SP:a, OA:W1], DOI:10.1000/x-1
+_CITE_PAT = re.compile(r"\b(SP|OA|S2|DOI):([A-Za-z0-9._\-/()]+)")
 
 
 @dataclass(frozen=True)
@@ -33,18 +35,25 @@ class CitationGroundingReport:
         return self.valid / self.total if self.total else 1.0
 
 
-def verify_grounding(review: Review, log_: RetrievalLog) -> CitationGroundingReport:
-    """Confirm every [X:y] in the review appears somewhere in the retrieval log."""
+def verify_grounding(
+    review: Review, log_: RetrievalLog, markdown: str = ""
+) -> CitationGroundingReport:
+    """Confirm every citation in the review appears somewhere in the retrieval log.
+
+    ``markdown`` is the finished text. A second model writes it, so it is checked as well.
+    """
     valid_ids = log_.cited_ids()
 
     def _extract(text: str) -> list[str]:
-        return [f"{src}:{paper_id}" for src, paper_id in _CITE_PAT.findall(text)]
+        return [f"{src}:{paper_id.rstrip('.)')}" for src, paper_id in _CITE_PAT.findall(text)]
 
     all_keys: list[str] = []
     for comment in review.comments:
         # Explicit evidence list + any inline [X:y] in the comment body
-        all_keys.extend(comment.evidence_citations)
+        for evidence in comment.evidence_citations:
+            all_keys.extend(_extract(evidence) or [evidence])
         all_keys.extend(_extract(comment.comment))
+    all_keys.extend(_extract(markdown))
 
     seen: set[str] = set()
     invalid: list[str] = []

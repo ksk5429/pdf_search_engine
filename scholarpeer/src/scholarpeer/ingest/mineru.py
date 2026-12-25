@@ -1,14 +1,17 @@
-"""MinerU 2.5-Pro wrapper. State-of-the-art PDF -> Markdown + structured JSON.
+"""MinerU wrapper: PDF -> Markdown + structured JSON.
 
-Requires ``magic-pdf`` installed with model weights (run ``magic-pdf --install-models``
-once per machine). Falls back to pymupdf4llm if MinerU is unavailable, so the
-pipeline still works on machines without the heavy VLM weights.
+Uses the ``magic-pdf`` command (MinerU 1.x, last release 1.3.12 of May 2025) with its model
+weights, see ``docs/DEPLOYMENT.md``. MinerU 2 and later are the package ``mineru`` with
+another command, which this wrapper does not know. Falls back to pymupdf4llm if MinerU is
+unavailable, so the pipeline still works on machines without the model weights.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +41,8 @@ class MinerUParser:
         self._out = output_dir or (settings.cache_dir / "mineru")
         self._out.mkdir(parents=True, exist_ok=True)
         self._backend = self._detect_backend()
+        # One PDF at a time: MinerU needs the GPU, and PyMuPDF does not support threads
+        self._lock = threading.Lock()
         log.info("mineru.backend", backend=self._backend)
 
     @staticmethod
@@ -61,10 +66,11 @@ class MinerUParser:
             return "none"
 
     def parse(self, pdf_path: Path) -> MinerUResult:
-        if self._backend == "mineru":
-            return self._parse_mineru(pdf_path)
-        if self._backend == "pymupdf4llm":
-            return self._parse_pymupdf4llm(pdf_path)
+        with self._lock:
+            if self._backend == "mineru":
+                return self._parse_mineru(pdf_path)
+            if self._backend == "pymupdf4llm":
+                return self._parse_pymupdf4llm(pdf_path)
         raise RuntimeError(
             "No PDF parser installed. Install MinerU (`pip install 'magic-pdf[full]'`) "
             "or pymupdf4llm."
@@ -72,7 +78,11 @@ class MinerUParser:
 
     def _parse_mineru(self, pdf_path: Path) -> MinerUResult:
         """Call MinerU CLI and parse its output directory."""
-        work_dir = self._out / pdf_path.stem
+        work_dir = self._out / (pdf_path.stem.strip(". ") or "paper")
+        # Files of an earlier PDF with the same name must not pass for the text of this one,
+        # so it is an error if they cannot be deleted
+        if work_dir.exists():
+            shutil.rmtree(work_dir)
         work_dir.mkdir(parents=True, exist_ok=True)
 
         cmd = [
@@ -85,15 +95,20 @@ class MinerUParser:
             "auto",
         ]
         log.debug("mineru.cli", cmd=cmd)
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            log.warning("mineru.failed", stderr=proc.stderr[:500])
+        proc = subprocess.run(
+            cmd, capture_output=True, encoding="utf-8", errors="replace", check=False
+        )
+        md_path = _find_file(work_dir, ".md")
+        # magic-pdf only logs an error and returns 0 when it cannot parse the PDF
+        if proc.returncode != 0 or md_path is None:
+            log.warning("mineru.failed", pdf=str(pdf_path), stderr=proc.stderr[-500:])
             return self._parse_pymupdf4llm(pdf_path)
 
-        md_path = _find_file(work_dir, ".md")
-        layout_path = _find_file(work_dir, ".json")
-        markdown = md_path.read_text(encoding="utf-8") if md_path else ""
-        layout = json.loads(layout_path.read_text(encoding="utf-8")) if layout_path else {}
+        markdown = md_path.read_text(encoding="utf-8")
+        blocks_path = _find_file(work_dir, "_content_list.json")
+        layout = {}
+        if blocks_path:
+            layout = {"blocks": json.loads(blocks_path.read_text(encoding="utf-8"))}
 
         sections = _sections_from_markdown(markdown)
         figures, tables, equations = _extract_artifacts(layout)
@@ -180,7 +195,7 @@ def _sections_from_markdown(md: str) -> tuple[PaperSection, ...]:
 
 def _extract_artifacts(layout: dict) -> tuple[tuple[dict, ...], tuple[dict, ...], tuple[dict, ...]]:
     figures, tables, equations = [], [], []
-    for item in layout.get("pdf_info", []) or layout.get("blocks", []):
+    for item in layout.get("blocks", []):
         block_type = item.get("type", "")
         if block_type == "image":
             figures.append(item)

@@ -27,17 +27,20 @@ class GraphStore:
         self._graph: nx.MultiDiGraph = self._load()
 
     def _load(self) -> nx.MultiDiGraph:
-        if self._path.exists():
-            try:
-                with self._path.open("rb") as fh:
-                    return pickle.load(fh)  # noqa: S301 — trusted local cache
-            except Exception as exc:  # noqa: BLE001
-                log.warning("graph.load_failed", error=str(exc))
-        return nx.MultiDiGraph()
+        if not self._path.exists():
+            return nx.MultiDiGraph()
+        try:
+            with self._path.open("rb") as fh:
+                return pickle.load(fh)  # noqa: S301 — trusted local cache
+        except Exception as exc:  # an empty graph instead would be saved over this one
+            raise RuntimeError(f"The graph {self._path} cannot be read: {exc}") from exc
 
     def save(self) -> None:
-        with self._path.open("wb") as fh:
+        # Written to another file first, so a stop in between leaves the old graph whole
+        part = self._path.with_suffix(".part")
+        with part.open("wb") as fh:
             pickle.dump(self._graph, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        part.replace(self._path)
         log.info(
             "graph.saved",
             nodes=self._graph.number_of_nodes(),

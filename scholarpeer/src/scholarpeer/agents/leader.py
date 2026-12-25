@@ -4,8 +4,10 @@ Flow:
   1. Plan retrieval queries from the target paper's abstract + section headings.
   2. Execute retrieval via ``HybridRetriever`` to populate ``RetrievalLog``.
   3. Dispatch all five specialists (concurrently when ``parallel_specialists=True``).
-  4. Run the OpenScholar-style self-feedback loop (optional).
-  5. Assemble a ``Review`` artifact and invoke the formatter for final polish.
+  4. Assemble a ``Review`` artifact.
+  5. Run the OpenScholar-style self-feedback loop (optional).
+
+``scholarpeer review`` then calls the formatter and the citation check.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from scholarpeer.agents.specialists import (
     ReproducibilitySpecialist,
 )
 from scholarpeer.config import get_settings
+from scholarpeer.llm import LLMError
 from scholarpeer.logging import get_logger
 from scholarpeer.retrieve.hybrid import HybridRetriever
 from scholarpeer.schemas.paper import Paper
@@ -64,24 +67,35 @@ class LeaderAgent:
 
     # ── main entry ───────────────────────────────────────────────────────
 
-    def review(self, paper: Paper) -> Review:
-        session_id = str(uuid.uuid4())
-        retrieval_log = RetrievalLog(session_id=session_id)
+    def review(self, paper: Paper, retrieval_log: RetrievalLog | None = None) -> Review:
+        """Review ``paper``. Every passage found is added to ``retrieval_log``, which
+        ``verify_grounding`` needs afterwards."""
+        if retrieval_log is None:
+            retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
+        session_id = retrieval_log.session_id
         log.info("leader.start", session=session_id, paper=paper.paper_id, title=paper.title[:80])
 
         self._plan_and_retrieve(paper, retrieval_log)
 
         specialist_inputs = self._build_specialist_inputs(paper, retrieval_log)
         comments = self._dispatch_specialists(specialist_inputs)
+        if not comments:
+            raise LLMError("No specialist returned a comment, see the log. There is no review.")
+        answered = {c.role for c in comments}
+        silent = [s.role.value for s in self._specialists if s.role not in answered]
 
         review = Review(
             target_paper_id=paper.paper_id,
             target_title=paper.title,
-            summary=self._build_summary(paper, comments),
+            summary=self._build_summary(paper, comments, silent),
             comments=comments,
             strengths=[c.comment for c in comments if c.severity.value == "strength"][:5],
             weaknesses=[c.comment for c in comments if c.severity.value in {"critical", "major"}][:10],
-            recommendation=self._recommend(comments),
+            recommendation=(
+                f"none: the review is incomplete, no comments from {', '.join(silent)}"
+                if silent
+                else self._recommend(comments)
+            ),
             overall_confidence=self._mean_confidence(comments),
             session_id=session_id,
             model_routing={
@@ -185,7 +199,9 @@ class LeaderAgent:
         return comments
 
     @staticmethod
-    def _build_summary(paper: Paper, comments: list[ReviewerComment]) -> str:
+    def _build_summary(
+        paper: Paper, comments: list[ReviewerComment], silent: Sequence[str] = ()
+    ) -> str:
         n_crit = sum(1 for c in comments if c.severity.value == "critical")
         n_major = sum(1 for c in comments if c.severity.value == "major")
         n_minor = sum(1 for c in comments if c.severity.value == "minor")
@@ -194,6 +210,7 @@ class LeaderAgent:
             f"Review of '{paper.title}'. "
             f"{n_crit} critical, {n_major} major, {n_minor} minor concerns; "
             f"{n_str} notable strengths."
+            + (f" No comments from: {', '.join(silent)}." if silent else "")
         )
 
     @staticmethod

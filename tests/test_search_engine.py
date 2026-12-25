@@ -5,9 +5,12 @@ Run: python tests/test_search_engine.py
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -28,6 +31,8 @@ from pdf_search_engine import (
     DOMAIN_KEYWORDS,
 )
 from convert_to_markdown import (
+    find_existing_md,
+    list_pdfs,
     pdf_to_md_name,
     validate_markdown,
 )
@@ -91,6 +96,19 @@ def test_sanitize_filename_strips_illegal_chars():
     assert '"' not in result
     assert '<' not in result
     assert '>' not in result
+
+
+def test_sanitize_filename_cleans_the_author():
+    """The author comes from a search service, too, and must not lead to another folder."""
+    for name, expected in {
+        "Ann O/Neil": "ONeil",
+        "x/../../../elsewhere/evil": "x......elsewhereevil",
+        "Wh?t": "Wht",
+        "Ann\tLee": "Lee",
+        " ": "Unknown",
+        "??": "Unknown",
+    }.items():
+        assert sanitize_filename("Test title", "", 2024, [name]) == f"(2024 {expected}) Test title.pdf"
 
 
 def test_is_relevant_positive():
@@ -162,6 +180,8 @@ def test_validate_markdown_few_paragraphs():
 class _FakeResponse:
     """Minimal stand-in for a streamed requests.Response."""
 
+    status_code = 200
+
     def __init__(self, content_type, chunks, json_data=None):
         self.headers = {"Content-Type": content_type}
         self._chunks = chunks
@@ -212,6 +232,277 @@ def test_openalex_without_key_sends_no_key():
     assert "Authorization" not in get.call_args.kwargs.get("headers", {})
 
 
+# ── Whole runs, with a stand-in for the network ───────────────────────
+
+PDF = b"%PDF-1.7\n" + b"x" * 20_000
+
+
+class Reply:
+    """The parts of a requests.Response that the program uses."""
+
+    def __init__(self, data=None, body=b"", content_type="application/json", status=200, **headers):
+        self.data, self.body, self.status_code = data, body, status
+        self.headers = {"Content-Type": content_type, **headers}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise pdf_search_engine.requests.HTTPError(self.status_code)
+
+    def json(self):
+        return self.data
+
+    def iter_content(self, chunk_size):
+        return (self.body[i:i + chunk_size] for i in range(0, len(self.body), chunk_size))
+
+
+@contextmanager
+def fake_web(download, works=()):
+    """Answer all requests: OpenAlex finds ``works``, ``download(url)`` answers the rest.
+
+    Yields the folder for the PDFs and the list of requests: (url, parameters, headers).
+    """
+    engine, calls = pdf_search_engine, []
+
+    def get(url, params=None, headers=None, **_):
+        calls.append((url, params or {}, headers or {}))
+        if "api.openalex.org" in url:
+            return Reply({"results": [w for w in works if w["query"] == params["search"]]})
+        if "api.semanticscholar.org" in url:
+            return Reply({"data": []})
+        if "api.crossref.org" in url:
+            return Reply({"message": {"items": []}})
+        return download(url)
+
+    names = ["DOWNLOAD_DIR", "LIT_REVIEW_DIR", "LOG_FILE", "DEDUP_FILE", "MIN_YEAR",
+             "OPENALEX_API_KEY", "S2_API_KEY", "REQUEST_DELAY"]
+    saved = {name: getattr(engine, name) for name in names}
+    real_get = engine.requests.get
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        engine.DOWNLOAD_DIR, engine.LIT_REVIEW_DIR = folder, folder / "markdown"
+        engine.LOG_FILE, engine.DEDUP_FILE = folder / "download_log.json", folder / "known_papers.json"
+        engine.REQUEST_DELAY = 0
+        engine.requests.get = get
+        try:
+            yield folder, calls
+        finally:
+            engine.requests.get = real_get
+            for name, value in saved.items():
+                setattr(engine, name, value)
+
+
+def work(query, number, pdf_url=None):
+    """One search result of OpenAlex."""
+    return {
+        "query": query,
+        "doi": f"https://doi.org/10.1234/{number}",
+        "title": f"Scour test {number}",
+        "publication_year": 2024,
+        "authorships": [{"author": {"display_name": "Ann Lee"}}],
+        "open_access": {"oa_url": f"https://journal.example/{number}"},
+        "best_oa_location": {"pdf_url": pdf_url},
+        "cited_by_count": 1,
+    }
+
+
+def test_is_relevant_names_and_acronyms():
+    """Keywords with capitals (CPT, OpenSees) should match titles too."""
+    assert all(is_relevant(title) for title in DOMAIN_KEYWORDS)
+    assert is_relevant("LRFD calibration of shallow footings")
+    assert not is_relevant("Female students in engineering")
+
+
+def test_stopped_download_leaves_no_file():
+    """Half a PDF must not stay in the folder, or the next run takes the paper as known."""
+    class Stopped(Reply):
+        def iter_content(self, chunk_size):
+            yield PDF[:chunk_size]
+            raise KeyboardInterrupt
+
+    with fake_web(lambda url: Stopped(content_type="application/pdf"), [work("scour", 1)]) as (folder, _):
+        try:
+            pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}])
+            raise AssertionError("the run was not stopped")
+        except KeyboardInterrupt:
+            pass
+        assert [f.name for f in folder.iterdir()] == []
+
+
+def test_empty_file_of_an_earlier_version_is_replaced():
+    """Empty files that an earlier version left behind should be downloaded again."""
+    with fake_web(lambda url: Reply(body=PDF, content_type="application/pdf"), [work("scour", 1)]) as (folder, _):
+        target = folder / "(2024 Lee) Scour test 1.pdf"
+        target.touch()
+        pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}])
+        assert target.read_bytes() == PDF
+        assert not list(folder.glob("*.part"))
+
+
+def test_file_held_by_another_program():
+    """A virus scanner that reads the new file for a moment must cost neither the paper nor the run."""
+    held, real_replace = [], Path.replace
+
+    def replace(self, target):
+        if len(held) < 3:
+            held.append(self.name)
+            raise PermissionError(13, "The file is used by another process")
+        return real_replace(self, target)
+
+    with fake_web(lambda url: Reply(body=PDF, content_type="application/pdf"), [work("scour", 1)]) as (folder, _):
+        (folder / "download.part").write_text("not ours", encoding="utf-8")
+        with mock.patch.object(Path, "replace", replace), \
+                mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "still used")), \
+                mock.patch.object(pdf_search_engine.time, "sleep"):
+            pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}])
+        assert (folder / "(2024 Lee) Scour test 1.pdf").read_bytes() == PDF
+        assert (folder / "download.part").read_text(encoding="utf-8") == "not ours"
+        assert held == [f"download.{os.getpid()}.part"] * 3  # two runs at once use two names
+
+
+def test_state_is_saved_after_each_topic():
+    """A run that stops in the second topic should keep the results of the first."""
+    def download(url):
+        if url.endswith("/2"):
+            raise KeyboardInterrupt
+        return Reply(body=PDF, content_type="application/pdf")
+
+    with fake_web(download, [work("a", 1), work("b", 2)]) as (folder, _):
+        try:
+            pdf_search_engine.run_pipeline([{"name": n, "queries": [n]} for n in ("a", "b")])
+            raise AssertionError("the run was not stopped")
+        except KeyboardInterrupt:
+            pass
+        log = json.loads((folder / "download_log.json").read_text(encoding="utf-8"))
+        assert [entry["title"] for entry in log] == ["Scour test 1"]
+        assert "10.1234/1" in json.loads((folder / "known_papers.json").read_text(encoding="utf-8"))
+
+
+def test_requests_carry_year_limit_and_key():
+    """--min-year reaches all sources; the OpenAlex key and the email stay out of its URL."""
+    with fake_web(None) as (_, calls):
+        pdf_search_engine.MIN_YEAR = 2024
+        pdf_search_engine.OPENALEX_API_KEY = "openalex-key"
+        pdf_search_engine.S2_API_KEY = "s2-key"
+        pdf_search_engine.run_pipeline([{"name": "t", "queries": ["scour"]}], test_mode=True)
+        (_, openalex, openalex_headers), (_, s2, s2_headers), (_, crossref, _) = calls
+        assert openalex["filter"].startswith("from_publication_date:2024-01-01")
+        assert s2["year"] == "2024-"
+        assert crossref["filter"] == "from-pub-date:2024"
+        assert (openalex["per_page"], s2["limit"], crossref["rows"]) == (10, 10, 10)
+        assert openalex_headers == {"Authorization": "Bearer openalex-key"}
+        assert s2_headers == {"x-api-key": "s2-key"}
+        assert "mailto" not in openalex
+
+
+def test_rate_limit():
+    """Wait as long as the server asks, but not for the next day."""
+    engine = pdf_search_engine
+    for asked, requests_sent, waits, papers in (("11", 2, [12], 1), ("60", 2, [61], 1), (None, 2, [10], 1), ("39000", 1, [], 0)):
+        limited = Reply(status=429, **({"Retry-After": asked} if asked else {}))
+        replies = [limited, Reply({"results": [work("scour", 1)]})]
+        slept, real_get, real_sleep = [], engine.requests.get, engine.time.sleep
+        engine.requests.get = lambda *_, **__: replies.pop(0)
+        engine.time.sleep = slept.append
+        try:
+            found = engine.OpenAlexClient().search("scour")
+        finally:
+            engine.requests.get, engine.time.sleep = real_get, real_sleep
+        assert (2 - len(replies), slept, len(found)) == (requests_sent, waits, papers), asked
+
+
+def test_direct_pdf_link_comes_first():
+    """The PDF link of OpenAlex should win over the web page of the paper."""
+    works = [work("scour", 1, pdf_url="https://repository.example/1.pdf"), work("scour", 2)]
+    with fake_web(None, works):
+        found = pdf_search_engine.OpenAlexClient().search("scour")
+    assert [p["pdf_url"] for p in found] == ["https://repository.example/1.pdf", "https://journal.example/2"]
+
+
+def test_unpaywall_is_asked_for_relevant_papers_only():
+    """A title that is left out later costs no request."""
+    class Search:
+        def search(self, *_, **__):
+            return [{"title": title, "doi": doi, "pdf_url": None}
+                    for title, doi in (("Cooking with herbs", "10.1/a"), ("Scour near piles", "10.1/b"))]
+
+    unpaywall = mock.Mock()
+    unpaywall.get_pdf_url.return_value = "https://repository.example/1.pdf"
+    with mock.patch.object(pdf_search_engine, "REQUEST_DELAY", 0):
+        found = pdf_search_engine.search_topic(
+            {"name": "t", "queries": ["q"]}, (Search(), Search(), unpaywall, Search()), set())
+    assert unpaywall.get_pdf_url.call_args_list == [mock.call("10.1/b")]
+    assert [p["pdf_url"] for p in found] == [None, "https://repository.example/1.pdf"]
+
+
+def test_converted_papers_are_known():
+    """Without known_papers.json, papers in the Markdown folder should count as known."""
+    with fake_web(None) as (folder, _):
+        (folder / "markdown").mkdir()
+        (folder / "markdown" / "(2024 Lee) Scour a review.md").touch()
+        known = pdf_search_engine.load_known_papers()
+    assert is_known("", "Scour: a review", known)
+    assert not is_known("", "Scour: another review", known)
+
+
+# ── Conversion ────────────────────────────────────────────────────────
+
+def test_pdf_to_md_name_never_keeps_the_pdf_name():
+    """An upper-case extension must not make the Markdown overwrite the PDF."""
+    assert pdf_to_md_name("Report.PDF") == "Report.md"
+
+
+def test_list_pdfs_ignores_case():
+    """PAPER.PDF belongs to the folder on Linux, too."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("a.pdf", "b.PDF", "c.md"):
+            (Path(tmp) / name).touch()
+        assert [f.name for f in list_pdfs(Path(tmp))] == ["a.pdf", "b.PDF"]
+        assert list_pdfs(Path(tmp) / "missing") == []
+
+
+def test_find_existing_md():
+    """Same paper under another name: yes. Another paper of the same author: no."""
+    pdf = "(2020 Zhang) Scour around monopile foundations in sand.pdf"
+    names = {
+        "(Zhang 2020)Scour around monopile foundations in sand.md": True,
+        "(2020 Zhang et al.) Scour around monopile foundations in sand.md": True,
+        "(2020 Zhang) Scour around monopile foundations in clay.md": False,
+        "(2021 Zhang) Scour around monopile foundations in sand.md": False,
+    }
+    for name, expected in names.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / name).touch()
+            assert (find_existing_md(pdf, Path(tmp)) is not None) == expected, name
+
+
+def test_convert_folder():
+    """The command should convert every PDF of a folder and write its log there."""
+    import pymupdf
+
+    paragraph = "The pile was pushed sideways in dry sand and its movement was measured. " * 8
+    titles = ["Scour around monopile groups", "Bearing capacity of monopile foundations"]
+    script = Path(__file__).parent.parent / "convert_to_markdown.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf_dir, md_dir = Path(tmp) / "pdfs", Path(tmp) / "markdown"
+        pdf_dir.mkdir()
+        for title in titles:
+            with pymupdf.open() as doc:
+                page = doc.new_page()
+                page.insert_text((72, 72), title, fontsize=18)
+                for i in range(4):
+                    page.insert_textbox((72, 100 + i * 150, 520, 240 + i * 150), paragraph, fontsize=11)
+                doc.save(pdf_dir / f"(2020 Zhang) {title}.pdf")
+        run = subprocess.run(
+            [sys.executable, str(script), "--pdf-dir", str(pdf_dir), "--output-dir", str(md_dir)],
+            capture_output=True, text=True, errors="replace",
+        )
+        assert run.returncode == 0, run.stderr[-500:]
+        for title in titles:
+            text = (md_dir / f"(2020 Zhang) {title}.md").read_text(encoding="utf-8")
+            assert title in text and "The pile was pushed sideways" in text
+        assert (pdf_dir / "conversion_log.json").exists()
+
+
 # ── Runner ────────────────────────────────────────────────────────────
 
 def run_all():
@@ -224,6 +515,7 @@ def run_all():
         test_sanitize_filename_no_year,
         test_sanitize_filename_no_authors,
         test_sanitize_filename_strips_illegal_chars,
+        test_sanitize_filename_cleans_the_author,
         test_is_relevant_positive,
         test_is_relevant_negative,
         test_domain_keywords_count,
@@ -236,6 +528,20 @@ def run_all():
         test_download_pdf_non_pdf_leaves_no_file,
         test_openalex_sends_api_key_not_email,
         test_openalex_without_key_sends_no_key,
+        test_is_relevant_names_and_acronyms,
+        test_stopped_download_leaves_no_file,
+        test_empty_file_of_an_earlier_version_is_replaced,
+        test_file_held_by_another_program,
+        test_state_is_saved_after_each_topic,
+        test_requests_carry_year_limit_and_key,
+        test_rate_limit,
+        test_direct_pdf_link_comes_first,
+        test_unpaywall_is_asked_for_relevant_papers_only,
+        test_converted_papers_are_known,
+        test_pdf_to_md_name_never_keeps_the_pdf_name,
+        test_list_pdfs_ignores_case,
+        test_find_existing_md,
+        test_convert_folder,
     ]
 
     passed = 0

@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdf-search-engine"
-version = "0.1.0"
+version = "2026.4.1"
 description = "Multi-source academic PDF search and download engine with PDF-to-Markdown conversion"
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,7 +24,6 @@ keywords = [
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering",
     "Topic :: Text Processing",
@@ -35,7 +34,7 @@ dependencies = [
 
 [project.optional-dependencies]
 convert = [
-    "pymupdf4llm>=0.0.17",
+    "pymupdf4llm>=0.0.17,!=2.0",  # 2.0 is an empty package that Python 3.10 and 3.15 would get
 ]
 dev = [
     "pytest>=7.0",
@@ -44,6 +43,9 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/ksk5429/pdf_search_engine"
 Repository = "https://github.com/ksk5429/pdf_search_engine"
+
+[tool.setuptools]
+py-modules = ["pdf_search_engine", "convert_to_markdown"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

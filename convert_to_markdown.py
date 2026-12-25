@@ -28,7 +28,6 @@ import pymupdf4llm
 # ── Configuration ──────────────────────────────────────────────────────────
 PDF_DIR = Path(os.environ.get("PDF_DOWNLOAD_DIR", Path(__file__).parent / "downloads"))
 OUTPUT_DIR = Path(os.environ.get("PDF_OUTPUT_DIR", Path(__file__).parent / "markdown"))
-CONVERSION_LOG = PDF_DIR / "conversion_log.json"
 
 # Quality thresholds
 MIN_MARKDOWN_LENGTH = 500       # minimum chars for valid conversion
@@ -50,40 +49,45 @@ log = logging.getLogger(__name__)
 
 # ── Filename Mapping ───────────────────────────────────────────────────────
 
+def list_pdfs(folder):
+    """All PDFs of a folder, also PAPER.PDF where file names are case-sensitive (Linux)."""
+    return sorted(f for f in folder.glob("*") if f.suffix.lower() == ".pdf")
+
+
 def pdf_to_md_name(pdf_name):
     """Convert PDF filename to literature_review markdown filename.
 
     Input:  (2020 Suryasentana) A Winkler model for suction caissons.pdf
     Output: (2020 Suryasentana) A Winkler model for suction caissons.md
-
-    Also handles legacy naming convention:
-    Input:  (2020 Suryasentana) Title.pdf
-    Output: (Suryasentana 2020)Title.md  (if needed for matching)
     """
-    return pdf_name.replace(".pdf", ".md")
+    return Path(pdf_name).stem + ".md"
+
+
+def _letters(text):
+    """Letters and digits only, so that spaces, case and punctuation do not matter."""
+    return re.sub(r"[\W_]+", "", text.lower())
 
 
 def find_existing_md(pdf_name, output_dir):
-    """Check if a markdown version already exists (exact or fuzzy match)."""
-    md_name = pdf_to_md_name(pdf_name)
-    exact = output_dir / md_name
+    """Check if a markdown version already exists, also with another form of the name.
+
+    "(2020 Suryasentana) Title.pdf" matches "(Suryasentana 2020)Title.md" and
+    "(2020 Suryasentana et al.) Title.md". The title has to be the same, because one
+    author can publish several papers on one subject in a year. Only a long title
+    (60 letters or more) may be cut short in one of the two names.
+    """
+    exact = output_dir / pdf_to_md_name(pdf_name)
     if exact.exists():
         return exact
 
-    # Try fuzzy match: extract author and year, search for similar files
-    match = re.match(r'\((\d{4})\s+(\w+)\)', pdf_name)
-    if match:
-        year, author = match.groups()
-        # Check both naming conventions
-        for f in output_dir.iterdir():
-            if f.suffix != ".md":
-                continue
-            fname = f.name.lower()
-            if author.lower() in fname and year in fname:
-                # Extract key title words for deeper match
-                title_words = re.findall(r'[a-z]{4,}', pdf_name.lower())
-                matching_words = sum(1 for w in title_words[:5] if w in fname)
-                if matching_words >= 2:
+    match = re.match(r"\((\d{4})\s+([^)]+)\)(.+)", Path(pdf_name).stem)
+    if match and output_dir.exists():
+        year, author, title = (_letters(part) for part in match.groups())
+        for f in output_dir.glob("*.md"):
+            if year in f.name and author in _letters(f.stem):
+                other = _letters(re.sub(r"^\([^)]*\)", "", f.stem))
+                short, full = sorted((title, other), key=len)
+                if short == full or (len(short) >= 60 and full.startswith(short)):
                     return f
     return None
 
@@ -148,6 +152,8 @@ def convert_single_pdf(pdf_path, output_dir, force=False):
         "time_s": 0,
     }
 
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     # Check if already converted
     if not force:
         existing = find_existing_md(pdf_name, output_dir)
@@ -202,7 +208,7 @@ def convert_batch(pdf_dir, output_dir, force=False, dry_run=False, max_workers=4
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Collect PDFs to convert
-    pdfs = sorted(pdf_dir.glob("*.pdf"))
+    pdfs = list_pdfs(pdf_dir)
     if not pdfs:
         log.info("No PDFs found to convert.")
         return []
@@ -288,11 +294,12 @@ def print_summary(results):
                 log.info(f"  {r['pdf']}: {'; '.join(r['issues'])}")
 
 
-def save_conversion_log(results):
-    """Append results to conversion log."""
+def save_conversion_log(results, pdf_dir):
+    """Append results to conversion_log.json in the PDF folder."""
+    log_file = pdf_dir / "conversion_log.json"
     existing = []
-    if CONVERSION_LOG.exists():
-        existing = json.loads(CONVERSION_LOG.read_text(encoding="utf-8"))
+    if log_file.exists():
+        existing = json.loads(log_file.read_text(encoding="utf-8"))
 
     from datetime import datetime
     batch = {
@@ -301,7 +308,7 @@ def save_conversion_log(results):
         "results": results,
     }
     existing.append(batch)
-    CONVERSION_LOG.write_text(
+    log_file.write_text(
         json.dumps(existing, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
@@ -346,7 +353,7 @@ if __name__ == "__main__":
         # Re-validate existing markdown files converted from new_pdf
         log.info("Re-validating existing conversions...")
         issues_found = 0
-        for pdf in sorted(pdf_dir.glob("*.pdf")):
+        for pdf in list_pdfs(pdf_dir):
             existing = find_existing_md(pdf.name, output_dir)
             if existing:
                 text = existing.read_text(encoding="utf-8")
@@ -366,4 +373,4 @@ if __name__ == "__main__":
         if results:
             print_summary(results)
             if not args.dry_run:
-                save_conversion_log(results)
+                save_conversion_log(results, pdf_dir)

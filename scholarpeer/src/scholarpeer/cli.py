@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from scholarpeer.config import get_settings
@@ -21,10 +23,14 @@ console = Console()
 @app.command()
 def ingest(
     pdf_dir: Path = typer.Option(
-        None, "--pdf-dir", help="Directory containing PDFs to parse."
+        None, "--pdf-dir", exists=True, file_okay=False, help="Directory containing PDFs to parse."
     ),
     md_dir: Path = typer.Option(
-        None, "--md-dir", help="Directory of already-converted Markdown files."
+        None,
+        "--md-dir",
+        exists=True,
+        file_okay=False,
+        help="Directory of already-converted Markdown files.",
     ),
     out_dir: Path = typer.Option(
         None, "--out-dir", help="Parsed corpus output (default: data/corpus)."
@@ -33,21 +39,23 @@ def ingest(
     use_grobid: bool = typer.Option(True, "--grobid/--no-grobid"),
 ) -> None:
     """Parse PDFs via GROBID + MinerU (or re-ingest existing MD files)."""
-    from scholarpeer.ingest.pipeline import IngestPipeline
+    from scholarpeer.ingest.pipeline import IngestPipeline, list_pdfs
 
     settings = get_settings()
     pdf_dir = pdf_dir or settings.pdf_dir
     md_dir = md_dir or settings.corpus_dir
     out_dir = out_dir or settings.parsed_corpus_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
 
-    pipeline = IngestPipeline(out_dir=out_dir, use_grobid=use_grobid)
     inputs: list[Path] = []
-    if pdf_dir and pdf_dir.exists():
-        inputs.extend(sorted(pdf_dir.glob("*.pdf")))
-    if md_dir and md_dir.exists():
+    if pdf_dir.exists():
+        inputs.extend(list_pdfs(pdf_dir))
+    if md_dir.exists():
         inputs.extend(sorted(md_dir.glob("*.md")))
+    if not inputs:
+        raise typer.BadParameter(f"No PDF in {pdf_dir} and no Markdown file in {md_dir}.")
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pipeline = IngestPipeline(out_dir=out_dir, use_grobid=use_grobid)
     console.print(f"[bold]Ingesting {len(inputs)} files -> {out_dir}[/bold]")
     results = pipeline.ingest_many(inputs, workers=workers)
     console.print(f"[green]Done:[/green] {len(results)} papers persisted.")
@@ -82,6 +90,7 @@ def index_visual(
     """Build the ColPali visual index over rendered PDF pages."""
     from scholarpeer.index.colpali_indexer import ColPaliIndexer
     from scholarpeer.index.indexer import load_papers_from_corpus
+    from scholarpeer.ingest.pipeline import list_pdfs
 
     settings = get_settings()
     pdf_dir = pdf_dir or settings.pdf_dir
@@ -92,11 +101,14 @@ def index_visual(
     paper_by_stem = {p.source_pdf.stem if p.source_pdf else p.paper_id: p for p in papers}
 
     total = 0
-    for pdf in sorted(pdf_dir.glob("*.pdf")):
+    for pdf in list_pdfs(pdf_dir):
         paper = paper_by_stem.get(pdf.stem)
         if not paper:
             continue
-        total += indexer.index_pdf(pdf, paper.paper_id)
+        result = indexer.index_pdf(pdf, paper.paper_id)
+        if result.error:
+            console.print(f"[red]Not indexed[/red]: {escape(pdf.name)}: {escape(result.error)}")
+        total += result.pages_indexed
     console.print(f"[green]Visual indexed[/green] {total} pages total.")
 
 
@@ -152,12 +164,16 @@ def review(
     from scholarpeer.agents.leader import LeaderAgent
     from scholarpeer.eval.citation_grounding import verify_grounding
     from scholarpeer.ingest.pipeline import IngestPipeline
+    from scholarpeer.llm import LLMError
     from scholarpeer.retrieve.hybrid import HybridRetriever
     from scholarpeer.schemas.retrieval import RetrievalLog
     from scholarpeer.synthesize.formatter import ReviewFormatter
 
+    if output.suffix.lower() == ".json":
+        raise typer.BadParameter("--output names the Markdown file. The JSON file is saved next to it.")
     settings = get_settings()
     settings.assert_api_keys()
+    output.parent.mkdir(parents=True, exist_ok=True)
 
     pipeline = IngestPipeline()
     if target.suffix.lower() == ".pdf":
@@ -169,23 +185,35 @@ def review(
     if result is None:
         raise typer.BadParameter(f"Could not ingest {target}")
     paper = result.paper
+    text = " ".join([paper.abstract or "", *(section.text for section in paper.sections)])
+    if sum(char.isalpha() for char in text) < 200:  # a scan can still have its page numbers
+        raise typer.BadParameter(f"Hardly any text in {target}. A scanned PDF needs OCR first.")
 
     retriever = HybridRetriever()
-    leader = LeaderAgent(retriever=retriever, enable_self_feedback=self_feedback)
-    draft = leader.review(paper)
-
+    retrieval_log = RetrievalLog(session_id=str(uuid.uuid4()))
+    try:
+        leader = LeaderAgent(retriever=retriever, enable_self_feedback=self_feedback)
+        draft = leader.review(paper, retrieval_log)
+        # Saved first: it holds the answers of all specialists if the formatter fails
+        output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
+        if draft.recommendation.startswith("none"):
+            console.print(f"[red]WARNING[/red]: recommendation {escape(draft.recommendation)}")
+        if not retrieval_log.hits:
+            console.print(
+                "[red]WARNING[/red]: no passage was found in the index, so the review has no sources"
+            )
+        md = ReviewFormatter().format_markdown(draft)
+    except LLMError as exc:
+        console.print(f"[red]Review failed[/red]: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
     if verify:
-        retrieval_log = RetrievalLog(session_id=draft.session_id)
-        report = verify_grounding(draft, retrieval_log)
+        report = verify_grounding(draft, retrieval_log, md)
         if not report.grounded:
             console.print(
-                f"[red]WARNING[/red]: {len(report.invalid_citations)} ungrounded citations."
+                f"[red]WARNING[/red]: {len(report.invalid_citations)} ungrounded citations: "
+                + escape(", ".join(report.invalid_citations))
             )
-
-    formatter = ReviewFormatter()
-    md = formatter.format_markdown(draft)
     output.write_text(md, encoding="utf-8")
-    output.with_suffix(".json").write_text(draft.model_dump_json(indent=2), encoding="utf-8")
     console.print(f"[green]Review written to[/green] {output}")
 
 
@@ -197,25 +225,40 @@ def graph_build(
     corpus: Path = typer.Option(None, "--corpus"),
     max_chunks_per_paper: int = typer.Option(20, "--max-chunks"),
 ) -> None:
-    """Extract entity-relation triples and persist the LightRAG graph."""
+    """Extract entity-relation triples and persist the LightRAG graph.
+
+    Chunks that are in the graph already are skipped, so a stopped run can be continued.
+    """
     from scholarpeer.graph.extract import EntityRelationExtractor
     from scholarpeer.graph.store import GraphStore
     from scholarpeer.index.chunker import SectionChunker
     from scholarpeer.index.indexer import load_papers_from_corpus
+    from scholarpeer.llm import LLMError
 
     settings = get_settings()
     corpus = corpus or settings.parsed_corpus_dir
     papers = load_papers_from_corpus(corpus)
-    store = GraphStore()
+    try:
+        store = GraphStore()
+    except RuntimeError as exc:
+        console.print(f"[red]Stopped[/red]: {escape(str(exc))}")
+        raise typer.Exit(1) from exc
     chunker = SectionChunker()
     extractor = EntityRelationExtractor()
 
+    done = {edge["chunk_id"] for _, _, edge in store.graph.edges(data=True)}
     total = 0
-    for paper in papers:
-        for chunk in chunker.chunk_paper(paper)[:max_chunks_per_paper]:
-            triples = extractor.extract(chunk)
-            total += store.add_triples(triples)
-    store.save()
+    try:
+        for paper in papers:
+            for chunk in chunker.chunk_paper(paper)[:max_chunks_per_paper]:
+                if chunk.chunk_id not in done:
+                    total += store.add_triples(extractor.extract(chunk))
+    except LLMError as exc:
+        console.print(f"[red]Stopped[/red]: {escape(str(exc))}")
+        console.print(f"{total} new edges are saved. Run the command again to go on.")
+        raise typer.Exit(1) from exc
+    finally:
+        store.save()
     console.print(f"[green]Graph saved[/green] with {total} new edges.")
 
 
@@ -243,7 +286,10 @@ def status() -> None:
     }
     # Qdrant reachability
     try:
-        client = QdrantClient(url=settings.qdrant_url, timeout=5.0)
+        if settings.qdrant_url.startswith("file://"):  # embedded, see QdrantStore
+            client = QdrantClient(path=settings.qdrant_url.removeprefix("file://"))
+        else:
+            client = QdrantClient(url=settings.qdrant_url, timeout=5.0)
         collections = [c.name for c in client.get_collections().collections]
         out["qdrant"] = {"ok": True, "collections": collections}
     except Exception as exc:  # noqa: BLE001

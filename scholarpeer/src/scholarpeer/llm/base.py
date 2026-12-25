@@ -6,13 +6,17 @@ completion string back. Backends translate to their native call shape.
 
 from __future__ import annotations
 
-import os
 from typing import Protocol
 
 from scholarpeer.config import get_settings
 from scholarpeer.logging import get_logger
 
 log = get_logger(__name__)
+
+
+# An answer that ends with one of these is refused or cut. Both backends return "" for it,
+# because the part written before the stop must not pass for a whole answer.
+CUT_STOP_REASONS = frozenset({"refusal", "max_tokens", "model_context_window_exceeded"})
 
 
 class LLMError(RuntimeError):
@@ -71,11 +75,11 @@ _CACHED: LLMBackend | None = None
 def get_backend(force: str | None = None) -> LLMBackend:
     """Return the configured backend. Defaults to ``claude_code``.
 
-    ``force`` overrides both the env var and the cache. Also respected:
-    ``SP_LLM_BACKEND=claude_code|anthropic``.
+    ``force`` overrides both the setting and the cache. Also respected:
+    ``SP_LLM_BACKEND=claude_code|anthropic`` (environment or ``.env``).
     """
     global _CACHED
-    name = (force or os.environ.get("SP_LLM_BACKEND", "claude_code")).lower()
+    name = (force or get_settings().llm_backend).lower()
     if _CACHED is not None and force is None and _CACHED.name == name:
         return _CACHED
 
@@ -97,6 +101,6 @@ def get_backend(force: str | None = None) -> LLMBackend:
 
 
 def reset_backend_cache() -> None:
-    """Drop the cached backend — useful in tests or when env vars change."""
+    """Drop the cached backend. After a change of env vars, reset the settings cache, too."""
     global _CACHED
     _CACHED = None
